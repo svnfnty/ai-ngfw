@@ -70,12 +70,12 @@ Record verified tool versions below once installed:
 
 | Component | Expected | Verified Version |
 |---|---|---|
-| WSL2 Kernel | >= 5.15 | _Pending install_ |
-| Ubuntu | 24.04 LTS | _Pending install_ |
-| Docker Engine | >= 24.x | _Pending install_ |
-| Docker Compose | v2.x | _Pending install_ |
+| WSL2 Kernel | >= 5.15 | 6.18.40.1-microsoft-standard-WSL2 |
+| Ubuntu | >= 24.04 LTS | Ubuntu 26.04.1 LTS |
+| Docker Engine | >= 24.x | 29.10.2 (Docker Desktop) |
+| Docker Compose | >= v2.x | v5.8.1 |
 | Git | >= 2.40 | 2.55.0 (Windows host) |
 | Node.js | >= 20.x | 24.21.0 (Windows host) |
-| Python | >= 3.11 | _Pending install_ |
+| Python | >= 3.11 | 3.14.4 (Ubuntu WSL2) |
 | Wireshark | Latest stable | _Pending install_ |
 

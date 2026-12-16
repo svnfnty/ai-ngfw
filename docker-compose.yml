@@ -81,7 +81,8 @@ services:
       - /bin/sh
       - -c
       - |
-        ip route replace 172.28.10.0/24 via 172.28.20.2 || true
+        route del default 2>/dev/null || true
+        route add -net 172.28.10.0/24 gw 172.28.20.2
         exec nginx -g "daemon off;"
     mem_limit: 128m
 
@@ -102,7 +103,7 @@ services:
       - -c
       - |
         apk add --no-cache curl iproute2 >/dev/null
-        ip route replace 172.28.20.0/24 via 172.28.10.2 || true
+        ip route replace 172.28.20.0/24 via 172.28.10.2
         exec tail -f /dev/null
     mem_limit: 128m
 
@@ -114,7 +115,8 @@ networks:
         - subnet: 172.28.10.0/24
   protected_net:
     driver: bridge
-    internal: true
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
     ipam:
       config:
         - subnet: 172.28.20.0/24
