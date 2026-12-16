@@ -61,7 +61,14 @@ class WafInspectorTests(unittest.TestCase):
         inspect_http_request(method="GET", raw_target="/random1", client_ip="172.28.10.99", rate_tracker=tracker)
         burst = inspect_http_request(method="GET", raw_target="/random2", client_ip="172.28.10.99", rate_tracker=tracker)
         self.assertTrue(burst["is_alert"])
+        self.assertTrue(burst["blocked"])
+        self.assertTrue(burst["burst_blocked"])
+        self.assertEqual(burst["event"]["severity"], 3)
         self.assertIn("200006", burst["event"]["metadata"]["http"]["matched_rule_ids"])
+
+        followup = inspect_http_request(method="GET", raw_target="/", client_ip="172.28.10.99", rate_tracker=tracker)
+        self.assertTrue(followup["blocked"])
+        self.assertTrue(followup["burst_blocked"])
 
 
 if __name__ == "__main__":

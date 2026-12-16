@@ -59,12 +59,23 @@ SECRET_KEY_RE = re.compile(r"(?i)(password|passwd|secret|token|authorization|api
 
 
 class ReconRateTracker:
-    """Sliding window tracker for passive directory enumeration / 404 bursts per source IP."""
+    """Sliding window tracker and temporary blocklist for directory / 404 burst scans."""
 
-    def __init__(self, threshold: int = 4, window_seconds: float = 30.0) -> None:
+    def __init__(self, threshold: int = 4, window_seconds: float = 30.0, block_seconds: float = 60.0) -> None:
         self.threshold = threshold
         self.window_seconds = window_seconds
+        self.block_seconds = block_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._blocked_until: dict[str, float] = {}
+
+    def is_blocked(self, src_ip: str, now: float | None = None) -> bool:
+        ts = time.monotonic() if now is None else now
+        until = self._blocked_until.get(src_ip, 0.0)
+        if until > ts:
+            return True
+        if src_ip in self._blocked_until:
+            del self._blocked_until[src_ip]
+        return False
 
     def record_unknown_path(self, src_ip: str, now: float | None = None) -> int:
         ts = time.monotonic() if now is None else now
@@ -73,7 +84,10 @@ class ReconRateTracker:
         cutoff = ts - self.window_seconds
         while bucket and bucket[0] < cutoff:
             bucket.popleft()
-        return len(bucket)
+        count = len(bucket)
+        if count >= self.threshold:
+            self._blocked_until[src_ip] = ts + self.block_seconds
+        return count
 
 
 def _redact_preview(text: str, max_len: int = 240) -> str:
@@ -125,17 +139,27 @@ def inspect_http_request(
 
     is_unknown_path = lower_path not in KNOWN_APP_PATHS
     burst_count = 0
-    if is_unknown_path and rate_tracker is not None:
+    burst_blocked = False
+    if rate_tracker is not None and rate_tracker.is_blocked(client_ip):
+        burst_blocked = True
+        matched_rules.append({
+            "rule_id": "200006",
+            "signature": "AI-NGFW Burst Scan Cooldown Block Active",
+            "severity": 3,
+            "category": "burst_block",
+        })
+    elif is_unknown_path and rate_tracker is not None:
         burst_count = rate_tracker.record_unknown_path(client_ip)
         if burst_count >= rate_tracker.threshold:
+            burst_blocked = True
             matched_rules.append({
                 "rule_id": "200006",
-                "signature": "AI-NGFW Directory Enumeration / 404 Recon Burst",
-                "severity": 2,
-                "category": "passive_scan",
+                "signature": "AI-NGFW Directory Enumeration / Burst Scan Blocked",
+                "severity": 3,
+                "category": "burst_block",
             })
 
-    has_active_threat = any(r["category"] == "active_threat" for r in matched_rules)
+    has_blocking_threat = any(r["category"] in {"active_threat", "burst_block"} for r in matched_rules)
     has_alert = len(matched_rules) > 0
     max_severity = max((int(r["severity"]) for r in matched_rules), default=1)
     primary_sig = matched_rules[0]["signature"] if matched_rules else f"HTTP {norm_method} {path_only[:64]}"
@@ -148,7 +172,7 @@ def inspect_http_request(
     event_payload = {
         "event_id": event_id,
         "correlation_id": correlation_id,
-        "source_sensor": "gateway" if has_active_threat else ("suricata" if has_alert else "zeek"),
+        "source_sensor": "gateway" if has_blocking_threat else ("suricata" if has_alert else "zeek"),
         "event_type": "alert" if has_alert else "http",
         "severity": max_severity,
         "occurred_at": now_dt.isoformat(),
@@ -174,7 +198,8 @@ def inspect_http_request(
 
     return {
         "matched_rules": matched_rules,
-        "blocked": has_active_threat,
+        "blocked": has_blocking_threat,
+        "burst_blocked": burst_blocked,
         "is_alert": has_alert,
         "is_unknown_path": is_unknown_path,
         "event": event_payload,

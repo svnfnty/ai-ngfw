@@ -159,11 +159,13 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
     if WAF_ENFORCE and verdict["blocked"]:
         sig = html.escape(event["signature"])
         eid = html.escape(event["event_id"])
+        status_code = 429 if verdict.get("burst_blocked") else 403
+        heading = "429 Too Many Requests — Burst Scan Blocked" if status_code == 429 else "403 Forbidden — Blocked by AI-NGFW WAF Sensor"
         return HTMLResponse(
-            status_code=403,
+            status_code=status_code,
             content=(
                 "<!doctype html><html><body style='font-family:system-ui;background:#0f172a;color:#f8fafc;padding:40px;'>"
-                "<h1>403 Forbidden — Blocked by AI-NGFW WAF Sensor</h1>"
+                f"<h1>{heading}</h1>"
                 f"<p><strong>Rule:</strong> {sig}</p>"
                 f"<p><strong>Event ID:</strong> <code>{eid}</code> (logged to Control Plane &amp; Incident Queue)</p>"
                 "<p><a href='/' style='color:#60a5fa;'>Return to NovaCart Portal</a></p>"
