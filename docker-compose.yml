@@ -19,6 +19,9 @@
 #
 # Phase 7 Constrained LLM security analyst API:
 #   docker compose --profile phase7 up -d --build llm-analyst
+#
+# Phase 8 Centralized control plane (PostgreSQL + Laravel API + React dashboard):
+#   docker compose --profile phase8 up -d --build
 
 services:
   lab-check:
@@ -121,7 +124,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    profiles: ["phase5"]
+    profiles: ["phase5", "phase8"]
     container_name: ai-ngfw-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ai_ngfw}
@@ -188,6 +191,42 @@ services:
       - "127.0.0.1:8002:8002"
     command: ["uvicorn", "api:get_app", "--factory", "--app-dir", "/app/ai-engine/llm-analyst", "--host", "0.0.0.0", "--port", "8002"]
     mem_limit: 512m
+
+  control-plane-api:
+    build:
+      context: .
+      dockerfile: backend/laravel/Dockerfile
+    profiles: ["phase8"]
+    container_name: ai-ngfw-control-plane-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: local
+      APP_KEY: ${LARAVEL_APP_KEY:-base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:-ai_ngfw}
+      DB_USERNAME: ${POSTGRES_USER:-ai_ngfw_user}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-ai_ngfw_lab_pw}
+      AI_NGFW_ML_URL: http://ml-inference:8001
+      AI_NGFW_ANALYST_URL: http://llm-analyst:8002
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 384m
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: frontend/react/Dockerfile
+    profiles: ["phase8"]
+    container_name: ai-ngfw-dashboard
+    depends_on:
+      - control-plane-api
+    ports:
+      - "127.0.0.1:5173:80"
+    mem_limit: 128m
 
 networks:
   external_net:
