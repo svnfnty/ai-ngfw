@@ -24,3 +24,4 @@ Dataset SHA-256: `1b4bfc3b944d39332f8c1be740f325d592e1d42e89f98e44c014ee5bde3cc0
 - The `lab-flows-benchmark` dataset is a deterministic synthetic distribution (`generate_benchmark_dataset.py`) built for reproducible pipeline verification; `Random Forest` scoring `1.0` reflects clear synthetic class separation and must not be extrapolated to production traffic.
 - Real-world evaluation requires running the same governance and split pipeline against `CICIDS2017`, `CSE-CIC-IDS2018`, or `UNSW-NB15` and calibrating probabilities before populating `confidence`.
 - Anomaly scores from `isolation-forest` are normalized relative to validation quantiles (`confidence: null`) and act strictly as advisory signals.
+
