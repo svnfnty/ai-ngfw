@@ -1,0 +1,73 @@
+# Installation & Phase 1 Environment Setup
+
+Target workstation baseline:
+- Windows OS with AMD Ryzen 5 5600GT (6 cores / 12 threads), 8 GB RAM, 1 TB NVMe SSD
+- WSL2 + Ubuntu 24.04
+- Docker Desktop with WSL2 backend
+
+## 1. Install WSL2 and Ubuntu 24.04 (Windows PowerShell as Administrator)
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+Reboot if prompted, then complete the Ubuntu username/password setup.
+
+## 2. Configure WSL2 Memory & CPU Limits (8 GB Host Constraint)
+
+Copy `infrastructure/docker/wslconfig.example` to `%USERPROFILE%\.wslconfig`:
+
+```powershell
+Copy-Item .\infrastructure\docker\wslconfig.example "$env:USERPROFILE\.wslconfig"
+wsl --shutdown
+```
+
+Recommended initial contents:
+
+```ini
+[wsl2]
+memory=4GB
+processors=4
+swap=2GB
+autoMemoryReclaim=gradual
+```
+
+## 3. Install Docker Desktop & Wireshark
+
+1. Install **Docker Desktop for Windows** and enable **Use the WSL 2 based engine** plus WSL integration for `Ubuntu-24.04`.
+2. Install **Wireshark** on Windows for manual packet inspection.
+
+## 4. Install Development Tooling inside Ubuntu 24.04
+
+```bash
+sudo apt update && sudo apt install -y git python3 python3-venv python3-pip curl jq
+```
+
+(Node.js, PHP, and Composer can be installed when entering Phase 8 control-plane development, or inside dedicated containers to keep the host clean.)
+
+## 5. Move / Clone Active Workspace into WSL2 Linux Filesystem (Recommended)
+
+For Docker volume performance with Suricata/Zeek PCAP replay, keep your active working copy in the Ubuntu filesystem:
+
+```bash
+mkdir -p ~/projects
+# Clone from GitHub once pushed, or copy from Windows mount
+```
+
+## 6. Verify Environment
+
+- On Windows PowerShell: `.\infrastructure\docker\verify-env.ps1`
+- Inside Ubuntu WSL2: `./infrastructure/docker/verify-env.sh`
+
+Record verified tool versions below once installed:
+
+| Component | Expected | Verified Version |
+|---|---|---|
+| WSL2 Kernel | >= 5.15 | _Pending install_ |
+| Ubuntu | 24.04 LTS | _Pending install_ |
+| Docker Engine | >= 24.x | _Pending install_ |
+| Docker Compose | v2.x | _Pending install_ |
+| Git | >= 2.40 | 2.55.0 (Windows host) |
+| Node.js | >= 20.x | 24.21.0 (Windows host) |
+| Python | >= 3.11 | _Pending install_ |
+| Wireshark | Latest stable | _Pending install_ |

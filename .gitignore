@@ -1,0 +1,42 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / React
+node_modules/
+frontend/react/dist/
+
+# PHP / Laravel
+backend/laravel/vendor/
+
+# Captured PCAPs, sensor logs, and large datasets (keep manifests/READMEs)
+sensors/capture/pcaps/*.pcap
+sensors/capture/pcaps/*.pcapng
+sensors/capture/output/*
+!sensors/capture/pcaps/.gitkeep
+!sensors/capture/output/.gitkeep
+datasets/*
+!datasets/manifests/
+!datasets/preprocessing/
+
+# Model artifacts & signing keys
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.key
+*.pem
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

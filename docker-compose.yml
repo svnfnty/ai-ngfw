@@ -1,0 +1,47 @@
+# Lightweight Phase 1 & Phase 3 Docker Compose configuration.
+# Uses profiles so an 8 GB RAM workstation runs only the containers needed for each test.
+#
+# Phase 1 verification:
+#   docker compose --profile phase1 run --rm lab-check
+#
+# Phase 3 offline PCAP inspection (once sample.pcap is placed in sensors/capture/pcaps/):
+#   docker compose --profile suricata run --rm suricata
+#   docker compose --profile zeek run --rm zeek
+
+services:
+  lab-check:
+    image: alpine:3.20
+    profiles: ["phase1"]
+    container_name: ai-ngfw-lab-check
+    volumes:
+      - ./sensors/capture/pcaps:/pcaps:ro
+      - ./sensors/capture/output:/output
+    command:
+      - /bin/sh
+      - -c
+      - |
+        echo "AI-NGFW Phase 1 container check OK"
+        echo "PCAP directory contents:"
+        ls -la /pcaps
+    mem_limit: 128m
+
+  suricata:
+    image: jasonish/suricata:latest
+    profiles: ["suricata"]
+    container_name: ai-ngfw-suricata-offline
+    volumes:
+      - ./sensors/capture/pcaps:/pcaps:ro
+      - ./sensors/capture/output/suricata:/var/log/suricata
+    command: ["-r", "/pcaps/${SAMPLE_PCAP:-sample.pcap}", "-l", "/var/log/suricata"]
+    mem_limit: 1024m
+
+  zeek:
+    image: zeek/zeek:latest
+    profiles: ["zeek"]
+    container_name: ai-ngfw-zeek-offline
+    working_dir: /zeek-logs
+    volumes:
+      - ./sensors/capture/pcaps:/pcaps:ro
+      - ./sensors/capture/output/zeek:/zeek-logs
+    command: ["zeek", "-C", "-r", "/pcaps/${SAMPLE_PCAP:-sample.pcap}"]
+    mem_limit: 1024m
