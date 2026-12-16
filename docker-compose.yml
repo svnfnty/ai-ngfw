@@ -228,6 +228,23 @@ services:
       - "127.0.0.1:5173:80"
     mem_limit: 128m
 
+  waf-sensor:
+    build:
+      context: .
+      dockerfile: sensors/waf-proxy/Dockerfile
+    profiles: ["phase8", "waf-demo"]
+    container_name: ai-ngfw-waf-sensor
+    depends_on:
+      - control-plane-api
+    environment:
+      CONTROL_PLANE_URL: http://control-plane-api:8080
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:-ngfw_gw_seeded_lab_token}
+      WAF_ENFORCE: ${AI_NGFW_WAF_ENFORCE:-true}
+      SENSOR_DST_IP: 172.28.20.10
+    ports:
+      - "127.0.0.1:8090:8090"
+    mem_limit: 128m
+
 networks:
   external_net:
     driver: bridge

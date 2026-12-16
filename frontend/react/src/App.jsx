@@ -111,9 +111,9 @@ export default function App() {
 
   const canEnforce = user && (user.role === "admin" || user.role === "secops");
 
-  async function loadAll(activeToken) {
+  async function loadAll(activeToken, silent = false) {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError("");
       const [me, overview, nodes, networks, events, incidents, predictions, intel, policies, models, audit] =
         await Promise.all([
@@ -154,13 +154,37 @@ export default function App() {
         setUser(null);
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     if (token) loadAll(token);
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await apiRequest("/api/v1/overview", { token });
+        const prev = data.overview?.counts;
+        const next = latest?.counts;
+        if (
+          next &&
+          (!prev ||
+            prev.events_total !== next.events_total ||
+            prev.alerts_total !== next.alerts_total ||
+            prev.open_incidents !== next.open_incidents ||
+            prev.policies_total !== next.policies_total)
+        ) {
+          loadAll(token, true);
+        }
+      } catch {
+        // Ignore transient poll errors while background telemetry syncs
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [token, data.overview]);
 
   function handleDemoRoleChange(role) {
     setDemoAccount(role);
@@ -514,6 +538,12 @@ export default function App() {
                     <div className="status-row">
                       <span className="muted">LLM Analyst</span>
                       <span className="badge primary">Delimited + Redacted</span>
+                    </div>
+                    <div className="status-row">
+                      <span className="muted">Protected Web App</span>
+                      <a href="http://127.0.0.1:8090" target="_blank" rel="noreferrer" className="badge primary" style={{ textDecoration: "none" }}>
+                        :8090 Demo Target
+                      </a>
                     </div>
                   </div>
 
