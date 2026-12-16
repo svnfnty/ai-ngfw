@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ MODULE_PATH = Path(__file__).resolve().parents[2] / "event-processing" / "collec
 SPEC = importlib.util.spec_from_file_location("compare_sensors", MODULE_PATH)
 assert SPEC and SPEC.loader
 compare_sensors = importlib.util.module_from_spec(SPEC)
+sys.modules["compare_sensors"] = compare_sensors
 SPEC.loader.exec_module(compare_sensors)
 
 
