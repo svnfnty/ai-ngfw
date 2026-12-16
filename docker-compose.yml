@@ -10,6 +10,9 @@
 #
 # Phase 2 isolated virtual network lab:
 #   docker compose --profile phase2 up -d --build
+#
+# Phase 5 PostgreSQL + event collector pipeline:
+#   docker compose --profile phase5 up -d postgres
 
 services:
   lab-check:
@@ -109,6 +112,38 @@ services:
         ip route replace 172.28.20.0/24 via 172.28.10.2
         exec tail -f /dev/null
     mem_limit: 128m
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["phase5"]
+    container_name: ai-ngfw-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ai_ngfw}
+      POSTGRES_USER: ${POSTGRES_USER:-ai_ngfw_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ai_ngfw_lab_pw}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ai_ngfw_user} -d ${POSTGRES_DB:-ai_ngfw}"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    mem_limit: 512m
+
+  event-processor:
+    build:
+      context: .
+      dockerfile: event-processing/Dockerfile
+    profiles: ["phase5"]
+    container_name: ai-ngfw-event-processor
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AI_NGFW_DB_DSN: postgresql://${POSTGRES_USER:-ai_ngfw_user}:${POSTGRES_PASSWORD:-ai_ngfw_lab_pw}@postgres:5432/${POSTGRES_DB:-ai_ngfw}
+    volumes:
+      - ./sensors/capture/output:/data/sensors:ro
+    mem_limit: 256m
 
 networks:
   external_net:
