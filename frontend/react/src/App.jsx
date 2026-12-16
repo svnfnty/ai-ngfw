@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -83,6 +83,8 @@ export default function App() {
   const [registeredTokenBanner, setRegisteredTokenBanner] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const overviewCountsRef = useRef(null);
+  const pollingBusyRef = useRef(false);
   const [data, setData] = useState({
     overview: null,
     nodes: [],
@@ -134,6 +136,7 @@ export default function App() {
       if (!selectedIncidentKey && incList.length > 0) {
         setSelectedIncidentKey(incList[0].incident_key);
       }
+      overviewCountsRef.current = overview?.counts || null;
       setData({
         overview,
         nodes: nodes.nodes || [],
@@ -158,6 +161,31 @@ export default function App() {
     }
   }
 
+  async function refreshTelemetry(activeToken, latestOverview) {
+    try {
+      const [events, incidents, predictions, policies, audit] = await Promise.all([
+        apiRequest("/api/v1/events", { token: activeToken }),
+        apiRequest("/api/v1/incidents", { token: activeToken }),
+        apiRequest("/api/v1/predictions", { token: activeToken }),
+        apiRequest("/api/v1/policies", { token: activeToken }),
+        apiRequest("/api/v1/audit-logs", { token: activeToken }),
+      ]);
+      const incList = incidents.incidents || [];
+      overviewCountsRef.current = latestOverview?.counts || null;
+      setData((prev) => ({
+        ...prev,
+        overview: latestOverview,
+        events: events.events || [],
+        incidents: incList,
+        predictions: predictions.predictions || [],
+        policies: policies.policies || [],
+        audit: audit.audit_logs || [],
+      }));
+    } catch {
+      // Ignore transient telemetry refresh errors
+    }
+  }
+
   useEffect(() => {
     if (token) loadAll(token);
   }, [token]);
@@ -165,9 +193,11 @@ export default function App() {
   useEffect(() => {
     if (!token) return undefined;
     const timer = window.setInterval(async () => {
+      if (pollingBusyRef.current) return;
+      pollingBusyRef.current = true;
       try {
         const latest = await apiRequest("/api/v1/overview", { token });
-        const prev = data.overview?.counts;
+        const prev = overviewCountsRef.current;
         const next = latest?.counts;
         if (
           next &&
@@ -177,14 +207,16 @@ export default function App() {
             prev.open_incidents !== next.open_incidents ||
             prev.policies_total !== next.policies_total)
         ) {
-          loadAll(token, true);
+          await refreshTelemetry(token, latest);
         }
       } catch {
         // Ignore transient poll errors while background telemetry syncs
+      } finally {
+        pollingBusyRef.current = false;
       }
-    }, 5000);
+    }, 6000);
     return () => window.clearInterval(timer);
-  }, [token, data.overview]);
+  }, [token]);
 
   function handleDemoRoleChange(role) {
     setDemoAccount(role);

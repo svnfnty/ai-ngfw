@@ -7,16 +7,16 @@ use App\Http\Controllers\Api\V1\PolicyController;
 use App\Http\Controllers\Api\V1\TelemetryController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
-    Route::get('/health', fn () => response()->json(['status' => 'ok', 'service' => 'ai-ngfw-control-plane']));
+Route::prefix('v1')->group(function () {
+    Route::get('/health', fn () => response()->json(['status' => 'ok', 'service' => 'ai-ngfw-control-plane']))->middleware('throttle:120,1');
 
-    // Human Authentication
-    Route::post('/auth/login', [AuthController::class, 'login']);
+    // Human Authentication (strict brute-force protection)
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:30,1');
 
-    Route::middleware('auth.human')->group(function () {
+    Route::middleware(['auth.human', 'throttle:600,1'])->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
-        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:15,1');
 
         // Read-only operator endpoints (all authenticated roles)
         Route::get('/overview', [TelemetryController::class, 'overview']);
@@ -50,13 +50,13 @@ Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
     });
 
     // Dedicated Gateway-to-Control-Plane Authentication (cannot approve/deploy policies)
-    Route::prefix('gateway')->middleware('auth.gateway')->group(function () {
+    Route::prefix('gateway')->middleware(['auth.gateway', 'throttle:600,1'])->group(function () {
         Route::post('/nodes/{id}/heartbeat', [NodeController::class, 'heartbeat']);
         Route::post('/events/ingest', [TelemetryController::class, 'ingest']);
         Route::get('/policies/latest', [PolicyController::class, 'latestForGateway']);
     });
 
     // Direct ingest alias authenticated via gateway token
-    Route::post('/events/ingest', [TelemetryController::class, 'ingest'])->middleware('auth.gateway');
+    Route::post('/events/ingest', [TelemetryController::class, 'ingest'])->middleware(['auth.gateway', 'throttle:600,1']);
 });
 
