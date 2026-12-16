@@ -1,0 +1,42 @@
+{
+  "policy_id": "lab-baseline",
+  "version": "0.3.1",
+  "default_forward_policy": "drop",
+  "description": "Isolated lab baseline allowing HTTP 80 and rate-limited ICMP",
+  "rules": [
+    {
+      "rule_id": "allow-web-http",
+      "action": "accept",
+      "direction": "forward",
+      "protocol": "tcp",
+      "src_cidr": "172.28.10.0/24",
+      "dst_cidr": "172.28.20.0/24",
+      "dst_port": 80,
+      "log": false,
+      "comment": "Allow test web HTTP"
+    },
+    {
+      "rule_id": "allow-lab-icmp",
+      "action": "accept",
+      "direction": "forward",
+      "protocol": "icmp",
+      "src_cidr": "172.28.10.0/24",
+      "dst_cidr": "172.28.20.0/24",
+      "rate_limit": "5/second",
+      "log": false,
+      "comment": "Allow rate-limited lab ping"
+    },
+    {
+      "rule_id": "deny-alt-http-8080",
+      "action": "drop",
+      "direction": "forward",
+      "protocol": "tcp",
+      "src_cidr": "172.28.10.0/24",
+      "dst_cidr": "172.28.20.0/24",
+      "dst_port": 8080,
+      "log": true,
+      "comment": "Explicitly log and drop 8080"
+    }
+  ]
+}
+

@@ -61,6 +61,9 @@ services:
       - NET_RAW
     sysctls:
       - net.ipv4.ip_forward=1
+    volumes:
+      - ./policy-engine:/opt/ai-ngfw/policy-engine:ro
+      - ./gateway/nftables/templates:/etc/nftables/templates:ro
     networks:
       external_net:
         ipv4_address: 172.28.10.2

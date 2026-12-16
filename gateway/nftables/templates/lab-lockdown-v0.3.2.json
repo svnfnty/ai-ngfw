@@ -1,0 +1,31 @@
+{
+  "policy_id": "lab-lockdown",
+  "version": "0.3.2",
+  "default_forward_policy": "drop",
+  "description": "Emergency isolation policy blocking test web HTTP for rollback testing",
+  "rules": [
+    {
+      "rule_id": "deny-web-http",
+      "action": "drop",
+      "direction": "forward",
+      "protocol": "tcp",
+      "src_cidr": "172.28.10.0/24",
+      "dst_cidr": "172.28.20.0/24",
+      "dst_port": 80,
+      "log": true,
+      "comment": "Emergency block HTTP 80"
+    },
+    {
+      "rule_id": "allow-lab-icmp",
+      "action": "accept",
+      "direction": "forward",
+      "protocol": "icmp",
+      "src_cidr": "172.28.10.0/24",
+      "dst_cidr": "172.28.20.0/24",
+      "rate_limit": "5/second",
+      "log": false,
+      "comment": "Keep ping alive for health check"
+    }
+  ]
+}
+
