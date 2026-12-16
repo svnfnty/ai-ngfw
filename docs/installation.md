@@ -34,6 +34,11 @@ swap=2GB
 autoMemoryReclaim=gradual
 ```
 
+> **Windows 10 Compatibility Note (WSL 2.7.11+ / `rdclientax.dll`)**:
+> On Windows 10 (builds below `22000`), WSL 2.7.11+ ships `C:\Program Files\WSL\rdclientax.dll` with a static import of `kernel32!GetTempPath2W` (a Windows 11+ API), causing WSLg startup errors (*"The Remote Desktop Services ActiveX Control could not be loaded. Make sure the path includes rdclientax.dll."*). Command-line `wsl.exe` still works.
+> - **Option A (No GUI apps needed — supported):** Add `guiApplications=false` under `[wsl2]` in `%USERPROFILE%\.wslconfig` and run `wsl --shutdown`.
+> - **Option B (Keep WSLg GUI apps):** Apply the `GetTempPath2W` → `GetTempPathW` PE import patch from [`Sukairo-02/win10-wsl-rdclientax.dll-patch`](https://github.com/Sukairo-02/win10-wsl-rdclientax.dll-patch) (see [`HAL9000RELOADED/wsl-win10-rdclientax-fix`](https://github.com/HAL9000RELOADED/wsl-win10-rdclientax-fix/blob/master/README.en.md)); re-run after WSL updates.
+
 ## 3. Install Docker Desktop & Wireshark
 
 1. Install **Docker Desktop for Windows** and enable **Use the WSL 2 based engine** plus WSL integration for `Ubuntu`.
