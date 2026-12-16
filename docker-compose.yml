@@ -16,6 +16,9 @@
 #
 # Phase 6 ML training & inference API:
 #   docker compose --profile phase6 up -d --build ml-inference
+#
+# Phase 7 Constrained LLM security analyst API:
+#   docker compose --profile phase7 up -d --build llm-analyst
 
 services:
   lab-check:
@@ -167,6 +170,24 @@ services:
       - "127.0.0.1:8001:8001"
     command: ["uvicorn", "serve:get_app", "--factory", "--app-dir", "/app/ai-engine/model-registry", "--host", "0.0.0.0", "--port", "8001"]
     mem_limit: 768m
+
+  llm-analyst:
+    build:
+      context: .
+      dockerfile: ai-engine/Dockerfile
+    profiles: ["phase7"]
+    container_name: ai-ngfw-llm-analyst
+    environment:
+      AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_ENDPOINT: ${LLM_ENDPOINT:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    volumes:
+      - ./tests:/app/tests:ro
+    ports:
+      - "127.0.0.1:8002:8002"
+    command: ["uvicorn", "api:get_app", "--factory", "--app-dir", "/app/ai-engine/llm-analyst", "--host", "0.0.0.0", "--port", "8002"]
+    mem_limit: 512m
 
 networks:
   external_net:
