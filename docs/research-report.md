@@ -43,3 +43,4 @@
 1. **Synthetic benchmark separation:** `lab-flows-benchmark` is a deterministic synthetic distribution; real enterprise captures (`CICIDS2017`, `CSE-CIC-IDS2018`, `UNSW-NB15`) exhibit greater class overlap and require recalibration before populating `confidence`.
 2. **External LLM & Cloud VM:** Phase 7 was verified using `DeterministicLocalAnalystClient` (live OpenAI-compatible `httpx` client requires setting `LLM_API_KEY`, `LLM_ENDPOINT`, `LLM_MODEL`); Phase 9 cloud deployment was verified in an isolated Docker simulation while AWS Terraform (`infrastructure/cloud/aws/`) and Ubuntu provisioning (`infrastructure/deployment/`) await an authorized cloud account target.
 3. **eBPF/XDP & Coraza:** `gateway/xdp/xdp_blocklist_lab.c` and `sensors/coraza/` provide validated research artifacts ready for target cloud VM kernel headers and Caddy/Coraza runtime attachment rather than running natively inside WSL2 container veth bridges.
+
