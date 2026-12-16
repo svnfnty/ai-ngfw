@@ -13,7 +13,7 @@ Research prototype and full 10-phase implementation of a cloud-managed, hybrid A
 
 1. **Data Plane** (`gateway/`, `sensors/`): `nftables` validation/rollback, Suricata, Zeek, Coraza WAF rules, eBPF/XDP research filter, and resilient `sync_agent.py`.
 2. **Intelligence Plane** (`event-processing/`, `ai-engine/`, `ai-defense/`): Python telemetry collector/normalizer/correlator, Isolation Forest & Random Forest pipeline, FastAPI `/predict` & `/analyze` services, DNS/TLS/IOC analyzers, and AIDRE testing modules.
-3. **Control Plane** (`policy-engine/`, `backend/laravel/`, `frontend/react/`, `database/`): Laravel 13 RBAC API (separate human & gateway tokens), React + Vite 13-view SOC dashboard, PostgreSQL 16 schema, and AWS Terraform IaC (`infrastructure/cloud/aws/`).
+3. **Control Plane** (`policy-engine/`, `backend/laravel/`, `frontend/react/`, `database/`): Laravel 13 RBAC API (separate human & gateway tokens), React + Vite 13-view SOC dashboard, PostgreSQL 16 schema, an API reverse-proxy WAF in front of the Laravel API, and AWS Terraform IaC (`infrastructure/cloud/aws/`).
 
 ## Verification Suites
 
@@ -24,7 +24,7 @@ Research prototype and full 10-phase implementation of a cloud-managed, hybrid A
   python3 tests/performance/benchmark_pipeline.py
   ```
 - **Laravel PHPUnit suite:** `php artisan test` inside `backend/laravel/`
-- **Docker Compose lab profiles:** `phase1`, `suricata`, `zeek`, `phase2`, `phase5`, `phase6`, `phase7`, `phase8` (see `tests/network/`, `tests/ml/`, `tests/integration/`).
+- **Docker Compose lab profiles:** `suricata`, `zeek`, `phase2`, `phase5`, `phase6`, `phase7`, `phase8` (see `tests/network/`, `tests/ml/`, `tests/integration/`).
 
 ## Documentation
 

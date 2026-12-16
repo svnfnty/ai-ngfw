@@ -5,6 +5,14 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $repoRoot
 
+function Get-DotEnvValue([string]$key) {
+    $line = Select-String -Path (Join-Path $repoRoot ".env") -Pattern "^$key=(.*)$" | Select-Object -First 1
+    if (-not $line) { throw "Missing $key in .env" }
+    return $line.Matches[0].Groups[1].Value.Trim().Trim("'").Trim('"')
+}
+$adminEmail = Get-DotEnvValue "AI_NGFW_ADMIN_EMAIL"
+$adminPassword = Get-DotEnvValue "AI_NGFW_ADMIN_PASSWORD"
+
 Write-Host "[1/5] Starting Phase 8 control plane and Phase 2 isolated gateway lab..."
 docker compose --profile phase8 --profile phase2 up -d --build | Out-Null
 Start-Sleep -Seconds 4
@@ -26,7 +34,7 @@ try {
     $cpUrl = "http://${cpIp}:8080"
 
     Write-Host "[2/5] Registering gateway node in Laravel and verifying HTTP 80 baseline..."
-    $loginBody = @{ email = "secops@ai-ngfw.lab"; password = "AiNgfwLab2026!" } | ConvertTo-Json
+    $loginBody = @{ email = $adminEmail; password = $adminPassword } | ConvertTo-Json
     $login = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/v1/auth/login" -Body $loginBody -ContentType "application/json"
     $headers = @{ Authorization = "Bearer $($login.token)" }
 
@@ -35,7 +43,25 @@ try {
     $gwId = $reg.node.id
     $gwToken = $reg.gateway_token
 
-    # Initial sync pulls v0.3.1 (seeded baseline allowing HTTP 80)
+    # Deploy baseline policy v0.3.1 (allow HTTP 80) and sync gateway
+    $basePol = @{
+        policy_id = "cloud-baseline"
+        version = "0.3.1"
+        description = "Baseline allowing HTTP 80"
+        rules = @(@{
+            rule_id = "allow-web-http"
+            action = "accept"
+            protocol = "tcp"
+            src_cidr = "172.28.10.0/24"
+            dst_cidr = "172.28.20.0/24"
+            dst_port = 80
+        })
+    } | ConvertTo-Json -Depth 4
+    $baseCreated = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/v1/policies" -Headers $headers -Body $basePol -ContentType "application/json"
+    $baseId = $baseCreated.policy.id
+    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/v1/policies/$baseId/approve" -Headers $headers | Out-Null
+    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/v1/policies/$baseId/deploy" -Headers $headers | Out-Null
+
     $sync1 = docker exec ai-ngfw-gateway python3 /usr/local/bin/sync_agent.py --control-plane-url $cpUrl --node-id $gwId --gateway-token $gwToken --once | ConvertFrom-Json
     if ($sync1.status -ne "synced") { throw "Expected synced status, got $($sync1 | ConvertTo-Json -Compress)" }
     $code80 = docker exec ai-ngfw-traffic-gen curl -s -o /dev/null -w "%{http_code}" --max-time 4 http://172.28.20.10/

@@ -70,6 +70,19 @@ class WafInspectorTests(unittest.TestCase):
         self.assertTrue(followup["blocked"])
         self.assertTrue(followup["burst_blocked"])
 
+    def test_unknown_path_tracking_can_be_disabled_for_api_proxy(self) -> None:
+        tracker = ReconRateTracker(threshold=1, window_seconds=30.0)
+        verdict = inspect_http_request(
+            method="GET",
+            raw_target="/api/v1/events?page=1",
+            client_ip="172.18.0.1",
+            rate_tracker=tracker,
+            track_unknown_paths=False,
+        )
+        self.assertTrue(verdict["is_unknown_path"])
+        self.assertFalse(verdict["is_alert"])
+        self.assertFalse(verdict["blocked"])
+
 
 if __name__ == "__main__":
     unittest.main()

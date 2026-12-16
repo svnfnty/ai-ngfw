@@ -1,8 +1,13 @@
 import { useState } from "react";
 import { CheckCircle2, Lock, RotateCcw, ShieldAlert, UploadCloud } from "lucide-react";
+import PaginationBar from "./PaginationBar.jsx";
 
 export default function ApprovalFocusPanel({
   policies = [],
+  pagination,
+  onPageChange,
+  onPerPageChange,
+  busy = false,
   canEnforce,
   onCreatePolicy,
   onPolicyAction,
@@ -132,7 +137,7 @@ export default function ApprovalFocusPanel({
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="card-header">
             <h3 className="card-title">Policy Versions</h3>
-            <span className="muted">{policies.length} total</span>
+            <span className="muted">{pagination?.total ?? policies.length} total</span>
           </div>
           <div className="table-wrap">
             <table>
@@ -140,6 +145,11 @@ export default function ApprovalFocusPanel({
                 <tr><th>Policy</th><th>Version</th><th>Status</th></tr>
               </thead>
               <tbody>
+                {policies.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="muted">No policies drafted yet.</td>
+                  </tr>
+                )}
                 {policies.map((pol) => (
                   <tr
                     key={pol.id}
@@ -159,6 +169,15 @@ export default function ApprovalFocusPanel({
               </tbody>
             </table>
           </div>
+          {pagination && onPageChange && onPerPageChange && (
+            <PaginationBar
+              pagination={pagination}
+              onPageChange={onPageChange}
+              onPerPageChange={onPerPageChange}
+              busy={busy}
+              label="policy versions"
+            />
+          )}
         </div>
 
         <div className="card" style={{ marginBottom: 0 }}>

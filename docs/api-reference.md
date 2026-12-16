@@ -2,6 +2,8 @@
 
 Base URL: `/api/v1` (rate-limited at 60 req/min).
 
+External host access is provided by the **AI-NGFW API WAF** reverse proxy on `http://127.0.0.1:8080`. The Laravel container (`control-plane-api:8080`) has no host port and is reachable only inside the Compose network. The WAF inspects API requests, blocks SQL injection/XSS/path traversal attempts, forwards safe traffic upstream, and ships attack telemetry + ML flow scores to the control plane using the gateway token.
+
 ## Authentication & RBAC
 
 - **Human operators** authenticate via `POST /api/v1/auth/login` and send `Authorization: Bearer <token>`.
@@ -21,16 +23,21 @@ Base URL: `/api/v1` (rate-limited at 60 req/min).
 | `GET` | `/api/v1/nodes/{id}/health` | `auth.human` | Node health & enforced policy version |
 | `POST` | `/api/v1/gateway/nodes/{id}/heartbeat` | `auth.gateway` | Gateway heartbeat & policy sync status |
 | `POST` | `/api/v1/events/ingest` | `auth.gateway` | Ingest normalized telemetry & open incidents |
-| `GET` | `/api/v1/events` | `auth.human` | Query normalized events (`?sensor=&event_type=`) |
-| `GET` | `/api/v1/incidents` | `auth.human` | List correlated incidents |
+| `POST` | `/api/v1/gateway/ai/predict` | `auth.gateway` | Live ML flow scoring posted automatically by the WAF sensor for every inspected request (persists `ai_predictions`, raises deduplicated advisory anomaly alerts) |
+| `GET` | `/api/v1/events` | `auth.human` | Paginated security events (`?page=&per_page=&sensor=&severity_min=&q=`) plus all-time sensor summary |
+| `GET` | `/api/v1/incidents` | `auth.human` | Paginated correlated incidents |
 | `GET` | `/api/v1/incidents/{id}` | `auth.human` | Incident detail & related events |
+| `GET` | `/api/v1/networks` | `auth.human` | Paginated protected subnet inventory |
+| `POST` | `/api/v1/networks` | `admin,secops` | Register protected subnet (`name`, `cidr`, `zone`, optional `firewall_node_id`) |
+| `GET` | `/api/v1/threat-intel` | `auth.human` | Paginated threat intelligence indicators |
 | `POST` | `/api/v1/ai/predict` | `admin,secops,analyst` | Run ML prediction (FastAPI proxy or fallback) |
+| `GET` | `/api/v1/predictions` | `auth.human` | Paginated ML prediction history (`?page=&per_page=1-100`, newest first) plus all-time live/suspicious stats |
 | `POST` | `/api/v1/ai/analyze` | `admin,secops,analyst` | Run constrained LLM incident analysis |
-| `GET` | `/api/v1/policies` | `auth.human` | List policies |
+| `GET` | `/api/v1/policies` | `auth.human` | Paginated firewall policies with pending-approval stats |
 | `POST` | `/api/v1/policies` | `admin,secops` | Draft new policy (`pending_approval`) |
 | `POST` | `/api/v1/policies/{id}/approve` | `admin,secops` | Approve & SHA-256 sign policy |
 | `POST` | `/api/v1/policies/{id}/deploy` | `admin,secops` | Deploy approved policy to gateway nodes |
 | `POST` | `/api/v1/policies/{id}/rollback` | `admin,secops` | Roll back to previous known-good policy |
-| `GET` | `/api/v1/audit-logs` | `auth.human` | View immutable control-plane audit trail |
+| `GET` | `/api/v1/audit-logs` | `auth.human` | Paginated immutable control-plane audit trail |
 | `GET` | `/api/v1/reports/export` | `auth.human` | Export incidents, policies, and model registry JSON |
 

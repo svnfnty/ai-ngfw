@@ -79,3 +79,19 @@ Record verified tool versions below once installed:
 | Python | >= 3.11 | 3.14.4 (Ubuntu WSL2) |
 | Wireshark | Latest stable | _Pending install_ |
 
+## 7. Phase 8 Local Endpoints
+
+| Endpoint | Service | Notes |
+|---|---|---|
+| `http://127.0.0.1:8080` | **API WAF → Laravel control plane** | All `/api/v1/*` traffic is inspected and blocked on SQLi/XSS/path traversal. `/health` reports the WAF itself. |
+| `http://127.0.0.1:5173` | React dashboard | Proxies `/api/` through the API WAF; never talks to Laravel directly. |
+| `http://127.0.0.1:8090` | Built-in WAF sensor / NovaCart app | Separate protected demo application. |
+
+Start the lab with:
+
+```bash
+docker compose --profile phase8 up -d --build
+```
+
+The Laravel container (`control-plane-api:8080`) has **no host port**. If the WAF is unavailable and you need an emergency bypass, add a temporary `ports: ["127.0.0.1:8081:8080"]` mapping to `control-plane-api` and reach it on `:8081`, then remove it afterwards.
+

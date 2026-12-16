@@ -13,16 +13,35 @@ class PolicyController extends Controller
     public function index(Request $request): JsonResponse
     {
         $orgId = $request->attributes->get('organization_id');
-        $policies = DB::table('firewall_policies')
-            ->where('organization_id', $orgId)
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(100, (int) $request->query('per_page', 25)));
+        $base = DB::table('firewall_policies')->where('organization_id', $orgId);
+        $total = (clone $base)->count();
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = min($page, $totalPages);
+
+        $policies = (clone $base)
             ->orderByDesc('id')
+            ->forPage($page, $perPage)
             ->get()
             ->map(function ($pol) {
                 $pol->rules = json_decode($pol->rules, true);
                 return $pol;
             });
 
-        return response()->json(['policies' => $policies]);
+        return response()->json([
+            'policies' => $policies,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => $totalPages,
+            ],
+            'stats' => [
+                'total' => $total,
+                'pending_total' => (clone $base)->whereIn('status', ['draft', 'pending_approval', 'approved'])->count(),
+            ],
+        ]);
     }
 
     public function store(Request $request): JsonResponse

@@ -1,26 +1,33 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-export default function TelemetryChart({ events = [], predictions = [] }) {
+const EMPTY_SENSOR = { total: 0, info: 0, alerts: 0 };
+
+export default function TelemetryChart({ eventSummary = null, predictionStats = null }) {
+  const bySensor = eventSummary?.by_sensor || {};
+  const suricata = bySensor.suricata || EMPTY_SENSOR;
+  const zeek = bySensor.zeek || EMPTY_SENSOR;
+  const gateway = bySensor.gateway || EMPTY_SENSOR;
+
   const buckets = [
     {
       label: "Suricata",
-      info: events.filter((e) => e.source_sensor === "suricata" && e.severity <= 1).length,
-      alerts: events.filter((e) => e.source_sensor === "suricata" && e.severity >= 2).length,
+      info: suricata.info ?? 0,
+      alerts: suricata.alerts ?? 0,
     },
     {
       label: "Zeek",
-      info: events.filter((e) => e.source_sensor === "zeek" && e.severity <= 1).length,
-      alerts: events.filter((e) => e.source_sensor === "zeek" && e.severity >= 2).length,
+      info: zeek.info ?? 0,
+      alerts: zeek.alerts ?? 0,
     },
     {
       label: "Gateway",
-      info: events.filter((e) => e.source_sensor === "gateway" && e.severity <= 1).length,
-      alerts: events.filter((e) => e.source_sensor === "gateway" && e.severity >= 2).length,
+      info: gateway.info ?? 0,
+      alerts: gateway.alerts ?? 0,
     },
     {
       label: "ML Engine",
-      info: predictions.filter((p) => p.classification === "benign").length,
-      alerts: predictions.filter((p) => p.classification !== "benign").length,
+      info: predictionStats?.benign_total ?? 0,
+      alerts: predictionStats?.suspicious_total ?? 0,
     },
   ];
 
@@ -47,4 +54,3 @@ export default function TelemetryChart({ events = [], predictions = [] }) {
     </div>
   );
 }
-

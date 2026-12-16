@@ -90,6 +90,26 @@ class ReconRateTracker:
         return count
 
 
+class LiveFlowTracker:
+    """Per-source sliding-window request counter feeding live ML flow features."""
+
+    def __init__(self, window_seconds: float = 60.0) -> None:
+        self.window_seconds = window_seconds
+        self._events: dict[str, deque[tuple[float, bool]]] = defaultdict(deque)
+
+    def record(self, src_ip: str, failed: bool, now: float | None = None) -> tuple[int, float]:
+        """Record one request and return (requests_in_window, failed_ratio_in_window)."""
+        ts = time.monotonic() if now is None else now
+        bucket = self._events[src_ip]
+        bucket.append((ts, failed))
+        cutoff = ts - self.window_seconds
+        while bucket and bucket[0][0] < cutoff:
+            bucket.popleft()
+        total = len(bucket)
+        failures = sum(1 for _, was_failed in bucket if was_failed)
+        return total, (failures / total if total else 0.0)
+
+
 def _redact_preview(text: str, max_len: int = 240) -> str:
     cleaned = text.replace("\x00", "").strip()
     if SECRET_KEY_RE.search(cleaned):
@@ -107,6 +127,7 @@ def inspect_http_request(
     dst_ip: str = "172.28.20.10",
     dst_port: int = 80,
     rate_tracker: ReconRateTracker | None = None,
+    track_unknown_paths: bool = True,
 ) -> dict[str, Any]:
     """Inspect an HTTP request for active attacks or passive scanning and return verdict + normalized event."""
     norm_method = method.strip().upper()
@@ -140,7 +161,7 @@ def inspect_http_request(
     is_unknown_path = lower_path not in KNOWN_APP_PATHS
     burst_count = 0
     burst_blocked = False
-    if rate_tracker is not None and rate_tracker.is_blocked(client_ip):
+    if track_unknown_paths and rate_tracker is not None and rate_tracker.is_blocked(client_ip):
         burst_blocked = True
         matched_rules.append({
             "rule_id": "200006",
@@ -148,7 +169,7 @@ def inspect_http_request(
             "severity": 3,
             "category": "burst_block",
         })
-    elif is_unknown_path and rate_tracker is not None:
+    elif track_unknown_paths and is_unknown_path and rate_tracker is not None:
         burst_count = rate_tracker.record_unknown_path(client_ip)
         if burst_count >= rate_tracker.threshold:
             burst_blocked = True

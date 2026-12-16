@@ -6,7 +6,8 @@
 +-----------------------------------------------------------------------+
 |                           Control Plane                               |
 |  Laravel API  |  React Dashboard  |  Policy Engine (Sign/Rollback)    |
-|  PostgreSQL   |  Audit Logs       |  Gateway Registration & Auth      |
+|  API WAF (reverse proxy)  |  PostgreSQL  |  Audit Logs                 |
+|  Gateway Registration & Auth                                          |
 +-----------------------------------+-----------------------------------+
                                     | Signed policies / Telemetry ingest
                                     v
@@ -29,10 +30,6 @@
 
 1. **Fail-secure independence**: The gateway enforces its last known-good signed policy locally even if the control plane or AI services are unreachable or disabled.
 2. **Untrusted-to-trusted boundary**: Raw packets, Suricata EVE JSON, Zeek logs, DNS/HTTP headers, and threat-intel feeds are untrusted inputs. They must never be passed directly to firewall commands, SQL queries, training sets, or unguarded LLM system prompts.
-3. **Graduated response (Levels 0–4)**:
-   - Level 0 (Normal): Allow by baseline policy + monitor
-   - Level 1 (Suspicious): Increase telemetry + correlate
-   - Level 2 (Elevated risk): Narrowly scoped rate limits/restrictions
-   - Level 3 (Confirmed threat): Validated and authorized blocking policy
-   - Level 4 (AI compromise suspected): Isolate AI functions, revoke credentials, preserve evidence, enforce trusted baseline policies
+4. **Self-protection without circular dependency**: The control-plane API is published only through an API reverse-proxy WAF (`sensors/api-waf`, Compose service `api-waf`, host `http://127.0.0.1:8080`). Laravel itself listens on `control-plane-api:8080` with no host port. The WAF inspects every request with the same Coraza-aligned SQLi/XSS/traversal rules as the data-plane sensor, blocks active attacks, and ships alert + ML-flow telemetry using the gateway token. Telemetry and ML scoring are best-effort (fail-open) and never block API responses; if the WAF is down, the operator can still reach the API by re-publishing the Laravel container port as an emergency bypass.
+5. **No ambient trust in forwarded addresses**: Laravel trusts `X-Forwarded-For` only from private/loopback proxies so dashboard clients keep distinct per-IP rate limits and audit records.
 

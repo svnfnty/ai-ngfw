@@ -42,6 +42,7 @@ Route::prefix('v1')->group(function () {
         // Privileged infrastructure & policy enforcement actions (admin, secops only)
         Route::middleware('role:admin,secops')->group(function () {
             Route::post('/nodes/register', [NodeController::class, 'register']);
+            Route::post('/networks', [TelemetryController::class, 'storeNetwork']);
             Route::post('/policies', [PolicyController::class, 'store']);
             Route::post('/policies/{id}/approve', [PolicyController::class, 'approve']);
             Route::post('/policies/{id}/deploy', [PolicyController::class, 'deploy']);
@@ -53,6 +54,7 @@ Route::prefix('v1')->group(function () {
     Route::prefix('gateway')->middleware(['auth.gateway', 'throttle:600,1'])->group(function () {
         Route::post('/nodes/{id}/heartbeat', [NodeController::class, 'heartbeat']);
         Route::post('/events/ingest', [TelemetryController::class, 'ingest']);
+        Route::post('/ai/predict', [AiProxyController::class, 'gatewayPredict']);
         Route::get('/policies/latest', [PolicyController::class, 'latestForGateway']);
     });
 

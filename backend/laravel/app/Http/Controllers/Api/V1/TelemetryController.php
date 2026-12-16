@@ -128,25 +128,71 @@ class TelemetryController extends Controller
         if ($type = $request->query('event_type')) {
             $query->where('event_type', $type);
         }
+        if ($severity = $request->query('severity_min')) {
+            $query->where('severity', '>=', (int) $severity);
+        }
+        if ($q = trim((string) $request->query('q', ''))) {
+            $like = '%' . mb_strtolower($q) . '%';
+            $query->where(function ($sub) use ($like) {
+                $sub->whereRaw('LOWER(event_id) LIKE ?', [$like])
+                    ->orWhereRaw("LOWER(COALESCE(signature, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(src_ip, '')) LIKE ?", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(dst_ip, '')) LIKE ?", [$like])
+                    ->orWhereRaw('LOWER(event_type) LIKE ?', [$like]);
+            });
+        }
+        $query->orderByDesc('occurred_at')->orderByDesc('id');
 
-        $events = $query->orderByDesc('occurred_at')->limit(100)->get()->map(function ($row) {
+        [$rows, $pagination] = $this->paginateQuery($request, $query, 25);
+        $events = $rows->map(function ($row) {
             $row->metadata = $row->metadata ? json_decode($row->metadata, true) : null;
             $row->provenance = $row->provenance ? json_decode($row->provenance, true) : null;
             return $row;
         });
 
-        return response()->json(['events' => $events]);
+        $sensorRows = DB::table('security_events')
+            ->where('organization_id', $orgId)
+            ->selectRaw('source_sensor, COUNT(*) as total, SUM(CASE WHEN severity <= 1 THEN 1 ELSE 0 END) as info, SUM(CASE WHEN severity >= 2 THEN 1 ELSE 0 END) as alerts')
+            ->groupBy('source_sensor')
+            ->get();
+
+        $bySensor = [
+            'suricata' => ['total' => 0, 'info' => 0, 'alerts' => 0],
+            'zeek' => ['total' => 0, 'info' => 0, 'alerts' => 0],
+            'gateway' => ['total' => 0, 'info' => 0, 'alerts' => 0],
+        ];
+        $summaryTotal = 0;
+        foreach ($sensorRows as $row) {
+            $entry = [
+                'total' => (int) $row->total,
+                'info' => (int) $row->info,
+                'alerts' => (int) $row->alerts,
+            ];
+            $bySensor[$row->source_sensor] = $entry;
+            $summaryTotal += $entry['total'];
+        }
+
+        return response()->json([
+            'events' => $events,
+            'pagination' => $pagination,
+            'summary' => [
+                'total' => $summaryTotal,
+                'by_sensor' => $bySensor,
+            ],
+        ]);
     }
 
     public function incidents(Request $request): JsonResponse
     {
         $orgId = $request->attributes->get('organization_id');
-        $rows = DB::table('incidents')->where('organization_id', $orgId)->orderByDesc('id')->get()->map(function ($row) {
+        $query = DB::table('incidents')->where('organization_id', $orgId)->orderByDesc('id');
+        [$rows, $pagination] = $this->paginateQuery($request, $query, 25);
+        $rows = $rows->map(function ($row) {
             $row->llm_report = $row->llm_report ? json_decode($row->llm_report, true) : null;
             return $row;
         });
 
-        return response()->json(['incidents' => $rows]);
+        return response()->json(['incidents' => $rows, 'pagination' => $pagination]);
     }
 
     public function showIncident(Request $request, int $id): JsonResponse
@@ -165,19 +211,94 @@ class TelemetryController extends Controller
     public function networks(Request $request): JsonResponse
     {
         $orgId = $request->attributes->get('organization_id');
-        return response()->json([
-            'networks' => DB::table('protected_networks')->where('organization_id', $orgId)->orderBy('id')->get(),
+        $query = DB::table('protected_networks')->where('organization_id', $orgId)->orderByDesc('id');
+        [$rows, $pagination] = $this->paginateQuery($request, $query, 25);
+
+        return response()->json(['networks' => $rows, 'pagination' => $pagination]);
+    }
+
+    public function storeNetwork(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+        $orgId = $request->attributes->get('organization_id');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'cidr' => [
+                'required',
+                'string',
+                'max:64',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (! preg_match('/^([0-9a-fA-F:.]+)\/(\d{1,3})$/', (string) $value, $matches)) {
+                        $fail('CIDR must include an IP address and prefix length (example: 172.28.20.0/24).');
+                        return;
+                    }
+                    $packed = @inet_pton($matches[1]);
+                    if ($packed === false) {
+                        $fail('CIDR address is not a valid IPv4 or IPv6 address.');
+                        return;
+                    }
+                    $prefix = (int) $matches[2];
+                    $max = strlen($packed) === 4 ? 32 : 128;
+                    if ($prefix > $max) {
+                        $fail("CIDR prefix must be between 0 and {$max}.");
+                    }
+                },
+            ],
+            'zone' => ['required', 'string', 'in:protected,untrusted,dmz'],
+            'firewall_node_id' => ['nullable', 'integer'],
         ]);
+
+        $cidr = trim($validated['cidr']);
+        if (DB::table('protected_networks')->where('organization_id', $orgId)->where('cidr', $cidr)->exists()) {
+            return response()->json(['error' => 'This CIDR is already registered in this organization'], 422);
+        }
+
+        $nodeId = $validated['firewall_node_id'] ?? null;
+        if ($nodeId !== null) {
+            $node = DB::table('firewall_nodes')->where('id', $nodeId)->where('organization_id', $orgId)->first();
+            if (! $node) {
+                return response()->json(['error' => 'Selected gateway node was not found'], 422);
+            }
+        }
+
+        $now = now();
+        $id = DB::table('protected_networks')->insertGetId([
+            'organization_id' => $orgId,
+            'firewall_node_id' => $nodeId,
+            'name' => $validated['name'],
+            'cidr' => $cidr,
+            'zone' => $validated['zone'],
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        AuditRecorder::record(
+            $orgId,
+            'human',
+            (string) $user->id,
+            'protected_network_registered',
+            'protected_network',
+            (string) $id,
+            ['name' => $validated['name'], 'cidr' => $cidr, 'zone' => $validated['zone'], 'firewall_node_id' => $nodeId]
+        );
+
+        return response()->json([
+            'network' => DB::table('protected_networks')->where('id', $id)->first(),
+        ], 201);
     }
 
     public function threatIntel(Request $request): JsonResponse
     {
         $orgId = $request->attributes->get('organization_id');
-        $rows = DB::table('threat_intelligence')->where('organization_id', $orgId)->orderByDesc('id')->get()->map(function ($r) {
+        $query = DB::table('threat_intelligence')->where('organization_id', $orgId)->orderByDesc('id');
+        [$rows, $pagination] = $this->paginateQuery($request, $query, 25);
+        $rows = $rows->map(function ($r) {
             $r->tags = $r->tags ? json_decode($r->tags, true) : [];
             return $r;
         });
-        return response()->json(['indicators' => $rows]);
+
+        return response()->json(['indicators' => $rows, 'pagination' => $pagination]);
     }
 
     public function models(): JsonResponse
@@ -192,19 +313,74 @@ class TelemetryController extends Controller
     public function predictions(Request $request): JsonResponse
     {
         $orgId = $request->attributes->get('organization_id');
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(100, (int) $request->query('per_page', 25)));
+
+        $base = DB::table('ai_predictions')->where('organization_id', $orgId);
+        $total = (clone $base)->count();
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = min($page, $totalPages);
+
+        $rows = (clone $base)
+            ->orderByDesc('id')
+            ->forPage($page, $perPage)
+            ->get()
+            ->map(function ($row) {
+                $row->flow_meta = $row->flow_meta ? json_decode($row->flow_meta, true) : null;
+                return $row;
+            });
+
+        $liveBase = (clone $base)->where('source', 'live_waf');
+
         return response()->json([
-            'predictions' => DB::table('ai_predictions')->where('organization_id', $orgId)->orderByDesc('id')->limit(50)->get(),
+            'predictions' => $rows,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => $totalPages,
+            ],
+            'stats' => [
+                'live_total' => (clone $liveBase)->count(),
+                'suspicious_live_total' => (clone $liveBase)->where('classification', 'suspicious')->count(),
+                'latest_live_score' => (clone $liveBase)->orderByDesc('id')->value('anomaly_score'),
+                'benign_total' => (clone $base)->where('classification', 'benign')->count(),
+                'suspicious_total' => (clone $base)->where('classification', '!=', 'benign')->count(),
+            ],
         ]);
     }
 
     public function auditLogs(Request $request): JsonResponse
     {
         $orgId = $request->attributes->get('organization_id');
-        $logs = DB::table('audit_logs')->where('organization_id', $orgId)->orderByDesc('id')->limit(100)->get()->map(function ($log) {
+        $query = DB::table('audit_logs')->where('organization_id', $orgId)->orderByDesc('id');
+        [$rows, $pagination] = $this->paginateQuery($request, $query, 25);
+        $logs = $rows->map(function ($log) {
             $log->details = $log->details ? json_decode($log->details, true) : null;
             return $log;
         });
-        return response()->json(['audit_logs' => $logs]);
+
+        return response()->json(['audit_logs' => $logs, 'pagination' => $pagination]);
+    }
+
+    private function paginateQuery(Request $request, $query, int $defaultPerPage = 25): array
+    {
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(100, (int) $request->query('per_page', $defaultPerPage)));
+        $total = (clone $query)->reorder()->count();
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = min($page, $totalPages);
+        $rows = (clone $query)->forPage($page, $perPage)->get();
+
+        return [
+            $rows,
+            [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => $totalPages,
+            ],
+        ];
     }
 
     public function exportReport(Request $request): JsonResponse
