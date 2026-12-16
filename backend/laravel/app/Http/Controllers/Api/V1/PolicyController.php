@@ -197,6 +197,60 @@ class PolicyController extends Controller
         ]);
     }
 
+    public function latestForGateway(Request $request): JsonResponse
+    {
+        $gateway = $request->attributes->get('auth_gateway');
+        $pol = DB::table('firewall_policies')
+            ->where('organization_id', $gateway->organization_id)
+            ->where('status', 'deployed')
+            ->orderByDesc('deployed_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $pol) {
+            return response()->json(['error' => 'No deployed policy found'], 404);
+        }
+
+        $policyDoc = [
+            'policy_id' => $pol->policy_id,
+            'version' => $pol->version,
+            'default_forward_policy' => 'drop',
+            'description' => $pol->description ?? '',
+            'rules' => json_decode($pol->rules, true),
+        ];
+
+        $sorted = $this->recursiveKeySort($policyDoc);
+        $canonical = json_encode($sorted, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $digest = hash('sha256', $canonical);
+        $hmacKey = env('AI_NGFW_POLICY_HMAC_KEY', 'dev-lab-policy-signing-key');
+        $signature = hash_hmac('sha256', $digest, $hmacKey);
+
+        return response()->json([
+            'policy' => $policyDoc,
+            'integrity' => [
+                'alg' => 'hmac-sha256',
+                'signer' => 'control-plane',
+                'sha256' => $digest,
+                'signature' => $signature,
+            ],
+        ]);
+    }
+
+    private function recursiveKeySort(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        $isAssoc = array_keys($value) !== range(0, count($value) - 1);
+        if ($isAssoc) {
+            ksort($value);
+        }
+        foreach ($value as $k => $v) {
+            $value[$k] = $this->recursiveKeySort($v);
+        }
+        return $value;
+    }
+
     private function loadPolicy(int $id): object
     {
         $pol = DB::table('firewall_policies')->where('id', $id)->first();

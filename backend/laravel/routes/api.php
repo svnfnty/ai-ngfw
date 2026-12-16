@@ -52,6 +52,7 @@ Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
     Route::prefix('gateway')->middleware('auth.gateway')->group(function () {
         Route::post('/nodes/{id}/heartbeat', [NodeController::class, 'heartbeat']);
         Route::post('/events/ingest', [TelemetryController::class, 'ingest']);
+        Route::get('/policies/latest', [PolicyController::class, 'latestForGateway']);
     });
 
     // Direct ingest alias authenticated via gateway token

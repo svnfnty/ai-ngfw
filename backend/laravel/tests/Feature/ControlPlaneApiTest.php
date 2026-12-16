@@ -95,11 +95,16 @@ class ControlPlaneApiTest extends TestCase
         // Gateway token cannot access human policy approval endpoints
         $this->postJson('/api/v1/policies/1/approve', [], $gwHeaders)->assertStatus(401);
 
-        // Gateway heartbeat + event ingestion succeed
+        // Gateway heartbeat + event ingestion + signed policy pull succeed
         $this->postJson("/api/v1/gateway/nodes/{$gwId}/heartbeat", [
             'status' => 'online',
             'enforced_policy_version' => '0.3.1',
         ], $gwHeaders)->assertOk();
+
+        $this->getJson('/api/v1/gateway/policies/latest', $gwHeaders)
+            ->assertOk()
+            ->assertJsonPath('policy.version', '0.3.1')
+            ->assertJsonPath('integrity.alg', 'hmac-sha256');
 
         $this->postJson('/api/v1/events/ingest', [
             'events' => [[
