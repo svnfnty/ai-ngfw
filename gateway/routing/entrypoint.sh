@@ -16,3 +16,4 @@ ip -brief addr
 
 echo "[ai-ngfw-gateway] Ready. Tail wait loop active."
 exec tail -f /dev/null
+

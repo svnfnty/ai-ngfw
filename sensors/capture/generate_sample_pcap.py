@@ -187,3 +187,4 @@ if __name__ == "__main__":
     out = Path(os.environ.get("SAMPLE_PCAP_OUT", "sensors/capture/pcaps/sample.pcap"))
     digest = write_pcap(out)
     print(f"Wrote {out} ({out.stat().st_size} bytes, sha256={digest})")
+

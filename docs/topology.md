@@ -34,3 +34,4 @@ docker exec ai-ngfw-traffic-gen curl -i http://172.28.20.10/
 # Blocked by baseline.nft forward drop: non-HTTP port (e.g., 8080)
 docker exec ai-ngfw-traffic-gen curl --max-time 3 http://172.28.20.10:8080/
 ```
+

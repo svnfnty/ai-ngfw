@@ -32,3 +32,4 @@ table inet ai_ngfw_filter {
         type filter hook output priority 0; policy accept;
     }
 }
+

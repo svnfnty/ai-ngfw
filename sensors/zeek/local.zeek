@@ -7,3 +7,4 @@
 @load base/protocols/ssl
 
 redef LogAscii::use_json = T;
+

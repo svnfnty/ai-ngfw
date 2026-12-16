@@ -5,3 +5,4 @@ alert icmp any any -> any any (msg:"AI-NGFW LAB ICMP Echo Request"; itype:8; sid
 alert dns any any -> any any (msg:"AI-NGFW LAB Test Domain Lookup"; dns.query; content:"test.ai-ngfw.lab"; nocase; sid:1000002; rev:1;)
 alert http any any -> any any (msg:"AI-NGFW LAB Test HTTP Probe"; http.uri; content:"/health"; sid:1000003; rev:1;)
 alert http any any -> any any (msg:"AI-NGFW LAB Suspicious User-Agent Simulation"; http.user_agent; content:"ai-ngfw-scanner"; nocase; sid:1000004; rev:1;)
+
