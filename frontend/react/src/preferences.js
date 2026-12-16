@@ -20,6 +20,9 @@ export const THEME_PRESET_OPTIONS = [
 export const FONT_OPTIONS = [
   { value: "inter", label: "Inter" },
   { value: "geist", label: "Geist" },
+  { value: "dmSans", label: "DM Sans" },
+  { value: "outfit", label: "Outfit" },
+  { value: "publicSans", label: "Public Sans" },
   { value: "jetBrainsMono", label: "JetBrains Mono" },
   { value: "system", label: "System UI" },
 ];
@@ -64,4 +67,3 @@ export function applyPreferencesToDom(prefs) {
   root.setAttribute("data-sidebar-variant", prefs.sidebarVariant);
   root.setAttribute("data-sidebar-collapsible", prefs.sidebarCollapsible);
 }
-

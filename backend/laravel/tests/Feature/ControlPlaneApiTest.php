@@ -26,6 +26,17 @@ class ControlPlaneApiTest extends TestCase
 
         $viewerHeaders = ['Authorization' => 'Bearer ' . $viewerLogin['token']];
 
+        // Change password rejects wrong current password and updates on valid current password
+        $this->postJson('/api/v1/auth/change-password', [
+            'current_password' => 'WrongPass123!',
+            'new_password' => 'NewViewer2026!',
+        ], $viewerHeaders)->assertStatus(422);
+
+        $this->postJson('/api/v1/auth/change-password', [
+            'current_password' => 'ViewerLab2026!',
+            'new_password' => 'NewViewer2026!',
+        ], $viewerHeaders)->assertOk();
+
         // Viewer can read overview/policies, but gets 403 on policy creation
         $this->getJson('/api/v1/overview', $viewerHeaders)->assertOk();
         $this->postJson('/api/v1/policies', [

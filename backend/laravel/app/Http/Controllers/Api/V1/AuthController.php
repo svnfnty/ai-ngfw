@@ -82,5 +82,34 @@ class AuthController extends Controller
             'organization_id' => $user->organization_id,
         ]);
     }
+
+    public function changePassword(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+        $validated = $request->validate([
+            'current_password' => ['required', 'string'],
+            'new_password' => ['required', 'string', 'min:8', 'max:128'],
+        ]);
+
+        if (! Hash::check($validated['current_password'], $user->password)) {
+            return response()->json(['error' => 'Current password is incorrect'], 422);
+        }
+
+        DB::table('users')->where('id', $user->id)->update([
+            'password' => Hash::make($validated['new_password']),
+            'updated_at' => now(),
+        ]);
+
+        AuditRecorder::record(
+            $user->organization_id,
+            'human',
+            (string) $user->id,
+            'user_password_changed',
+            'user',
+            (string) $user->id
+        );
+
+        return response()->json(['status' => 'password_updated']);
+    }
 }
 

@@ -16,6 +16,7 @@ Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
     Route::middleware('auth.human')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
 
         // Read-only operator endpoints (all authenticated roles)
         Route::get('/overview', [TelemetryController::class, 'overview']);
