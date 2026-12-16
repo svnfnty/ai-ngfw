@@ -5,11 +5,13 @@ Target workstation baseline:
 - WSL2 + Ubuntu 24.04
 - Docker Desktop with WSL2 backend
 
-## 1. Install WSL2 and Ubuntu 24.04 (Windows PowerShell as Administrator)
+## 1. Install WSL2 and Ubuntu (Windows PowerShell as Administrator)
 
 ```powershell
-wsl --install -d Ubuntu-24.04
+wsl --install -d Ubuntu
 ```
+
+*(Note: On Windows builds where `Ubuntu-24.04` is not listed in `wsl --list --online`, the default `Ubuntu` distro installs the current Ubuntu LTS release.)*
 
 Reboot if prompted, then complete the Ubuntu username/password setup.
 
@@ -34,7 +36,7 @@ autoMemoryReclaim=gradual
 
 ## 3. Install Docker Desktop & Wireshark
 
-1. Install **Docker Desktop for Windows** and enable **Use the WSL 2 based engine** plus WSL integration for `Ubuntu-24.04`.
+1. Install **Docker Desktop for Windows** and enable **Use the WSL 2 based engine** plus WSL integration for `Ubuntu`.
 2. Install **Wireshark** on Windows for manual packet inspection.
 
 ## 4. Install Development Tooling inside Ubuntu 24.04
