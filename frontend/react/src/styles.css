@@ -296,8 +296,13 @@
 /* Fonts */
 html[data-font="inter"] body { --font-sans: Inter, system-ui, -apple-system, sans-serif; }
 html[data-font="geist"] body { --font-sans: "Geist", Inter, system-ui, sans-serif; }
+html[data-font="dmSans"] body { --font-sans: "DM Sans", Inter, system-ui, sans-serif; }
+html[data-font="outfit"] body { --font-sans: "Outfit", Inter, system-ui, sans-serif; }
+html[data-font="publicSans"] body { --font-sans: "Public Sans", Inter, system-ui, sans-serif; }
 html[data-font="jetBrainsMono"] body { --font-sans: "JetBrains Mono", ui-monospace, monospace; }
 html[data-font="system"] body { --font-sans: system-ui, -apple-system, Segoe UI, sans-serif; }
+
+:root:not(.dark) .react-flow { color-scheme: light; }
 
 * { box-sizing: border-box; }
 body {
@@ -411,6 +416,16 @@ html[data-sidebar-variant="floating"] .app-sidebar {
 }
 
 .nav-group-items { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
+.nav-sub-list {
+  margin-left: 16px;
+  padding-left: 8px;
+  border-left: 1px solid var(--sidebar-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+.nav-sub-item { font-size: 12.5px; padding: 6px 8px; }
 .nav-item {
   width: 100%;
   background: transparent;

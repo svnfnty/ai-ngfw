@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
-import { NAV_GROUPS } from "./Sidebar.jsx";
+import { flatNavItems } from "./Sidebar.jsx";
 
 export default function SearchDialog({ onNavigate, incidents = [], policies = [], nodes = [] }) {
   const [open, setOpen] = useState(false);
@@ -20,15 +20,13 @@ export default function SearchDialog({ onNavigate, incidents = [], policies = []
   }, []);
 
   const entries = [
-    ...NAV_GROUPS.flatMap((g) =>
-      g.items.map((item) => ({
-        id: `nav-${item.id}`,
-        group: g.title,
-        label: item.label,
-        tab: item.id,
-        icon: item.icon,
-      }))
-    ),
+    ...flatNavItems().map((item) => ({
+      id: `nav-${item.id}`,
+      group: item.groupTitle,
+      label: item.label,
+      tab: item.id,
+      icon: item.icon,
+    })),
     ...incidents.map((inc) => ({
       id: `inc-${inc.id}`,
       group: "Incidents",

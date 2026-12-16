@@ -4,12 +4,14 @@ import {
   Bot,
   BrainCircuit,
   Check,
+  ChevronRight,
   ChevronsUpDown,
   Cpu,
   Download,
   FileCheck2,
   GitBranch,
   Globe,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Monitor,
@@ -55,9 +57,16 @@ export const NAV_GROUPS = [
     id: "ai",
     title: "AI & Defense",
     items: [
-      { id: "predictions", label: "ML Anomaly Engine", icon: BrainCircuit },
-      { id: "analyst", label: "LLM Incident Analyst", icon: Bot },
-      { id: "models", label: "Model Registry", icon: Cpu },
+      {
+        id: "ai-suite",
+        label: "Intelligence Plane",
+        icon: BrainCircuit,
+        subItems: [
+          { id: "predictions", label: "ML Anomaly Engine", icon: BrainCircuit },
+          { id: "analyst", label: "LLM Incident Analyst", icon: Bot },
+          { id: "models", label: "Model Registry", icon: Cpu },
+        ],
+      },
     ],
   },
   {
@@ -69,6 +78,14 @@ export const NAV_GROUPS = [
     ],
   },
 ];
+
+export function flatNavItems() {
+  return NAV_GROUPS.flatMap((g) =>
+    g.items.flatMap((it) =>
+      it.subItems ? it.subItems.map((s) => ({ ...s, groupTitle: g.title })) : [{ ...it, groupTitle: g.title }]
+    )
+  );
+}
 
 const THEME_MODES = [
   { value: "light", label: "Light", icon: Sun },
@@ -87,10 +104,12 @@ export default function Sidebar({
   themeMode,
   onChangeThemeMode,
   onOpenPreferences,
+  onOpenChangePassword,
   onLogout,
 }) {
   const [gwMenuOpen, setGwMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [openSubs, setOpenSubs] = useState({ "ai-suite": true });
   const gwRef = useRef(null);
   const userRef = useRef(null);
 
@@ -195,6 +214,53 @@ export default function Sidebar({
             <div className="nav-group-items">
               {group.items.map((item) => {
                 const Icon = item.icon;
+                if (item.subItems) {
+                  const subOpen = Boolean(openSubs[item.id]);
+                  const hasActiveChild = item.subItems.some((s) => s.id === activeTab);
+                  return (
+                    <div key={item.id}>
+                      <button
+                        type="button"
+                        title={item.label}
+                        className={`nav-item ${hasActiveChild ? "active" : ""}`}
+                        onClick={() => setOpenSubs((p) => ({ ...p, [item.id]: !p[item.id] }))}
+                      >
+                        <span className="nav-item-left">
+                          <Icon size={15} style={{ flexShrink: 0 }} />
+                          <span className="sidebar-hide-on-collapse">{item.label}</span>
+                        </span>
+                        <ChevronRight
+                          size={13}
+                          className="sidebar-hide-on-collapse"
+                          style={{ transform: subOpen ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}
+                        />
+                      </button>
+                      {subOpen && (
+                        <div className="nav-sub-list sidebar-hide-on-collapse">
+                          {item.subItems.map((sub) => {
+                            const SubIcon = sub.icon;
+                            const count = badgeByTab[sub.id];
+                            return (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                className={`nav-item nav-sub-item ${activeTab === sub.id ? "active" : ""}`}
+                                onClick={() => onSelectTab(sub.id)}
+                              >
+                                <span className="nav-item-left">
+                                  <SubIcon size={14} style={{ flexShrink: 0 }} />
+                                  <span>{sub.label}</span>
+                                </span>
+                                {count !== undefined && <span className="nav-count">{count}</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
                 const count = badgeByTab[item.id];
                 return (
                   <button
@@ -284,6 +350,20 @@ export default function Sidebar({
                   {themeMode === value && <Check size={13} />}
                 </button>
               ))}
+              <div className="dropdown-divider" />
+              <button
+                type="button"
+                className="dropdown-option"
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  onOpenChangePassword();
+                }}
+              >
+                <span className="row" style={{ gap: 7 }}>
+                  <KeyRound size={14} />
+                  <span>Change password</span>
+                </span>
+              </button>
               <div className="dropdown-divider" />
               <button
                 type="button"

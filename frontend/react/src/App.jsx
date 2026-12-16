@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import { apiRequest } from "./api.js";
 import ApprovalFocusPanel from "./components/ApprovalFocusPanel.jsx";
+import ChangePasswordDialog from "./components/ChangePasswordDialog.jsx";
 import EventDrawer from "./components/EventDrawer.jsx";
-import Sidebar, { NAV_GROUPS } from "./components/Sidebar.jsx";
+import Sidebar, { flatNavItems } from "./components/Sidebar.jsx";
+import TelemetryChart from "./components/TelemetryChart.jsx";
 import Topbar from "./components/Topbar.jsx";
 import TopologyGraph from "./components/TopologyGraph.jsx";
 import { applyPreferencesToDom, loadPreferences, PREFERENCE_DEFAULTS, savePreferences } from "./preferences.js";
@@ -60,6 +62,7 @@ export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem("ngfw_token") || "");
   const [prefs, setPrefs] = useState(() => loadPreferences());
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   const [user, setUser] = useState(null);
   const [demoAccount, setDemoAccount] = useState("secops");
   const [email, setEmail] = useState("secops@ai-ngfw.lab");
@@ -320,8 +323,8 @@ export default function App() {
     );
   }
 
-  const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => i.id === tab)) || NAV_GROUPS[0];
-  const activeNav = activeGroup.items.find((i) => i.id === tab) || activeGroup.items[0];
+  const allNav = flatNavItems();
+  const activeNav = allNav.find((i) => i.id === tab) || allNav[0];
   const counts = data.overview?.counts || {};
   const pendingPolicies = data.policies.filter((p) => ["draft", "pending_approval", "approved"].includes(p.status));
 
@@ -363,6 +366,7 @@ export default function App() {
         themeMode={prefs.themeMode}
         onChangeThemeMode={(themeMode) => updatePrefs({ themeMode })}
         onOpenPreferences={() => setPrefsOpen(true)}
+        onOpenChangePassword={() => setPwOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -388,7 +392,7 @@ export default function App() {
               <h1>{activeNav.label}</h1>
               <p>{PAGE_DESCRIPTIONS[tab]}</p>
             </div>
-            <span className="badge">{activeGroup.title}</span>
+            <span className="badge">{activeNav.groupTitle}</span>
           </div>
 
           {error && <div className="error-banner"><AlertTriangle size={15} /><span>{error}</span></div>}
@@ -428,6 +432,14 @@ export default function App() {
                   <div className="kpi-val">Level {data.overview?.graduated_response_level ?? 0}</div>
                   <span className="badge primary">AIDRE Guard</span>
                 </div>
+              </div>
+
+              <div className="card">
+                <div className="card-header">
+                  <h3 className="card-title"><Activity size={15} /> Telemetry & Detection Distribution</h3>
+                  <span className="muted">Normal vs Alerts / Suspicious across sensors and ML engine</span>
+                </div>
+                <TelemetryChart events={data.events} predictions={data.predictions} />
               </div>
 
               <div className="grid-3">
@@ -898,6 +910,11 @@ export default function App() {
         item={drawerItem}
         onClose={() => setDrawerItem(null)}
         onAnalyze={handleRunAnalyze}
+      />
+      <ChangePasswordDialog
+        open={pwOpen}
+        onClose={() => setPwOpen(false)}
+        token={token}
       />
     </div>
   );
