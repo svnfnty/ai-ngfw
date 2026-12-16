@@ -1,0 +1,34 @@
+#!/usr/sbin/nft -f
+# AI-NGFW Isolated Lab Baseline Ruleset (Phase 2 / Phase 4 foundation)
+# Safe fail-secure default drop on forward chain; allows explicit test HTTP & ICMP.
+
+flush ruleset
+
+table inet ai_ngfw_filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+        icmp type echo-request limit rate 5/second accept
+    }
+
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+
+        # Allow simulated external segment -> protected test web server on HTTP (80)
+        ip saddr 172.28.10.0/24 ip daddr 172.28.20.0/24 tcp dport 80 accept
+
+        # Allow ICMP ping between lab segments for connectivity verification
+        ip saddr 172.28.10.0/24 ip daddr 172.28.20.0/24 icmp type echo-request limit rate 5/second accept
+
+        # Log and drop all other forwarded traffic
+        log prefix "AI-NGFW-FWD-DROP: " flags all counter drop
+    }
+
+    chain output {
+        type filter hook output priority 0; policy accept;
+    }
+}

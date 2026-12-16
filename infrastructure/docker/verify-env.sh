@@ -20,3 +20,4 @@ fi
 echo ""
 echo "Memory overview:"
 free -h || true
+

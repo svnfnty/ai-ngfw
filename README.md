@@ -15,21 +15,31 @@ Research prototype and 36-week development platform for a cloud-managed, hybrid 
 2. **Intelligence Plane** (`event-processing/`, `ai-engine/`, `ai-defense/`): Telemetry collector/normalizer, feature extractor, ML anomaly detection & classification, threat intelligence, LLM analyst, and AIDRE controls.
 3. **Control Plane** (`policy-engine/`, `backend/laravel/`, `frontend/react/`, `database/`): Policy validation/signing/rollback, Laravel API, React + Vite dashboard, and PostgreSQL.
 
-## Current Milestone: Phase 1 — Environment Preparation (`v0.1.0` target)
+## Quick Start (WSL2 + Docker Desktop)
 
-See [docs/installation.md](docs/installation.md) for workstation prerequisites (WSL2 + Ubuntu 24.04, Docker Desktop, `.wslconfig` memory bounds) and the verification workflow.
-
-### Quick Start (once WSL2 & Docker Desktop are installed)
-
-```bash
-cp .env.example .env
-docker compose --profile phase1 config
-```
+1. Verify prerequisites — see [docs/installation.md](docs/installation.md):
+   ```bash
+   cp .env.example .env
+   docker compose --profile phase1 run --rm lab-check
+   ```
+2. **Milestone `v0.1.0` — Offline Sensor Lab (Suricata + Zeek)**:
+   ```bash
+   python3 sensors/capture/generate_sample_pcap.py
+   docker compose --profile suricata run --rm suricata
+   docker compose --profile zeek run --rm zeek
+   python3 event-processing/collector/compare_sensors.py
+   ```
+3. **Phase 2 — Isolated Virtual Network Gateway**:
+   ```bash
+   docker compose --profile phase2 up -d --build
+   ```
+   See [docs/topology.md](docs/topology.md) for verification and recovery steps.
 
 ## Documentation
 
 - [Architecture Overview](docs/architecture.md)
 - [Installation & Environment Setup](docs/installation.md)
+- [Virtual Network Topology](docs/topology.md)
 - [Threat Model (Initial Draft)](docs/threat-model.md)
 - [Security Policy](SECURITY.md)
 - [Contributing Guidelines](CONTRIBUTING.md)

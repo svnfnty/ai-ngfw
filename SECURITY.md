@@ -15,3 +15,4 @@
 ## Reporting Issues
 
 If you discover a security flaw in the gateway agent, policy signing, or AI defense pipeline, document the reproduction steps privately in an internal security advisory before opening a public issue.
+

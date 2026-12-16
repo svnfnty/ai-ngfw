@@ -1,12 +1,15 @@
-# Lightweight Phase 1 & Phase 3 Docker Compose configuration.
+# Lightweight Phase 1–3 Docker Compose configuration.
 # Uses profiles so an 8 GB RAM workstation runs only the containers needed for each test.
 #
 # Phase 1 verification:
 #   docker compose --profile phase1 run --rm lab-check
 #
-# Phase 3 offline PCAP inspection (once sample.pcap is placed in sensors/capture/pcaps/):
+# Phase 3 / Milestone v0.1.0 offline PCAP inspection:
 #   docker compose --profile suricata run --rm suricata
 #   docker compose --profile zeek run --rm zeek
+#
+# Phase 2 isolated virtual network lab:
+#   docker compose --profile phase2 up -d --build
 
 services:
   lab-check:
@@ -32,7 +35,8 @@ services:
     volumes:
       - ./sensors/capture/pcaps:/pcaps:ro
       - ./sensors/capture/output/suricata:/var/log/suricata
-    command: ["-r", "/pcaps/${SAMPLE_PCAP:-sample.pcap}", "-l", "/var/log/suricata"]
+      - ./sensors/suricata/rules/local.rules:/etc/suricata/rules/local.rules:ro
+    command: ["-r", "/pcaps/${SAMPLE_PCAP:-sample.pcap}", "-l", "/var/log/suricata", "-S", "/etc/suricata/rules/local.rules"]
     mem_limit: 1024m
 
   zeek:
@@ -43,5 +47,74 @@ services:
     volumes:
       - ./sensors/capture/pcaps:/pcaps:ro
       - ./sensors/capture/output/zeek:/zeek-logs
-    command: ["zeek", "-C", "-r", "/pcaps/${SAMPLE_PCAP:-sample.pcap}"]
+      - ./sensors/zeek/local.zeek:/opt/ai-ngfw/local.zeek:ro
+    command: ["zeek", "-C", "-r", "/pcaps/${SAMPLE_PCAP:-sample.pcap}", "/opt/ai-ngfw/local.zeek"]
     mem_limit: 1024m
+
+  gateway:
+    build:
+      context: ./gateway
+    profiles: ["phase2"]
+    container_name: ai-ngfw-gateway
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      - net.ipv4.ip_forward=1
+    networks:
+      external_net:
+        ipv4_address: 172.28.10.2
+      protected_net:
+        ipv4_address: 172.28.20.2
+    mem_limit: 256m
+
+  web-app:
+    image: nginx:1.27-alpine
+    profiles: ["phase2"]
+    container_name: ai-ngfw-test-web
+    cap_add:
+      - NET_ADMIN
+    networks:
+      protected_net:
+        ipv4_address: 172.28.20.10
+    command:
+      - /bin/sh
+      - -c
+      - |
+        ip route replace 172.28.10.0/24 via 172.28.20.2 || true
+        exec nginx -g "daemon off;"
+    mem_limit: 128m
+
+  traffic-gen:
+    image: alpine:3.20
+    profiles: ["phase2"]
+    container_name: ai-ngfw-traffic-gen
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - gateway
+      - web-app
+    networks:
+      external_net:
+        ipv4_address: 172.28.10.10
+    command:
+      - /bin/sh
+      - -c
+      - |
+        apk add --no-cache curl iproute2 >/dev/null
+        ip route replace 172.28.20.0/24 via 172.28.10.2 || true
+        exec tail -f /dev/null
+    mem_limit: 128m
+
+networks:
+  external_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.10.0/24
+  protected_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.20.0/24

@@ -71,3 +71,4 @@ Record verified tool versions below once installed:
 | Node.js | >= 20.x | 24.21.0 (Windows host) |
 | Python | >= 3.11 | _Pending install_ |
 | Wireshark | Latest stable | _Pending install_ |
+

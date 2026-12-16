@@ -13,3 +13,4 @@ Sensor logs generated during offline replay are written under `sensors/capture/o
    docker compose --profile zeek run --rm zeek
    ```
 4. Compare `eve.json` and Zeek `conn.log` / protocol logs.
+

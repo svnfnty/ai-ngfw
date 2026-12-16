@@ -35,3 +35,4 @@
    - Level 2 (Elevated risk): Narrowly scoped rate limits/restrictions
    - Level 3 (Confirmed threat): Validated and authorized blocking policy
    - Level 4 (AI compromise suspected): Isolate AI functions, revoke credentials, preserve evidence, enforce trusted baseline policies
+

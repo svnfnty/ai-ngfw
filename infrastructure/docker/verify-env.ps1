@@ -28,3 +28,4 @@ if (Test-Path $wslConfig) {
 } else {
     Write-Host "Missing ($wslConfig). Copy infrastructure\docker\wslconfig.example to $wslConfig" -ForegroundColor Yellow
 }
+

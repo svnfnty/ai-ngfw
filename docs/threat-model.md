@@ -14,3 +14,4 @@
 - **ML Pipeline**: Adversarial evasion examples, training data poisoning from unverified events, model extraction via unauthenticated API probing, artifact tampering.
 - **LLM Security Analyst**: Indirect prompt injection embedded in HTTP/DNS/payload fields, secret/PII leakage to external LLM APIs, unsafe policy recommendations.
 - **Control Plane**: Compromised gateway credentials, unauthorized policy push, policy rollback failure.
+

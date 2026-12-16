@@ -12,3 +12,4 @@
 2. Include reproducible commands and sample outputs (without raw sensitive payloads or secrets) in documentation updates.
 3. Add unit/integration or adversarial tests under `tests/` corresponding to the module changed.
 4. Never commit large PCAP captures, raw datasets, or trained model weights directly to Git; track manifests under `datasets/manifests/` or `sensors/capture/`.
+
