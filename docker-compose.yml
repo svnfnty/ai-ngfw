@@ -13,6 +13,9 @@
 #
 # Phase 5 PostgreSQL + event collector pipeline:
 #   docker compose --profile phase5 up -d postgres
+#
+# Phase 6 ML training & inference API:
+#   docker compose --profile phase6 up -d --build ml-inference
 
 services:
   lab-check:
@@ -144,6 +147,26 @@ services:
     volumes:
       - ./sensors/capture/output:/data/sensors:ro
     mem_limit: 256m
+
+  ml-inference:
+    build:
+      context: .
+      dockerfile: ai-engine/Dockerfile
+    profiles: ["phase6"]
+    container_name: ai-ngfw-ml-inference
+    environment:
+      AI_NGFW_MODEL_ARTIFACT: /app/ai-engine/model-registry/artifacts/isolation-forest-0.1.0.joblib
+      AI_NGFW_MODEL_HMAC_KEY: ${AI_NGFW_MODEL_HMAC_KEY:-dev-lab-model-signing-key}
+      AI_NGFW_INFERENCE_API_KEY: ${AI_NGFW_INFERENCE_API_KEY:-dev-lab-inference-key}
+    volumes:
+      - ./ai-engine/model-registry/artifacts:/app/ai-engine/model-registry/artifacts
+      - ./datasets/processed:/app/datasets/processed
+      - ./datasets/manifests:/app/datasets/manifests
+      - ./tests:/app/tests:ro
+    ports:
+      - "127.0.0.1:8001:8001"
+    command: ["uvicorn", "serve:get_app", "--factory", "--app-dir", "/app/ai-engine/model-registry", "--host", "0.0.0.0", "--port", "8001"]
+    mem_limit: 768m
 
 networks:
   external_net:

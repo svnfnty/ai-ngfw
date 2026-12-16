@@ -1,0 +1,12 @@
+{
+  "approved": true,
+  "approved_by": "aidre-governance-lab",
+  "dataset_id": "lab-flows-benchmark",
+  "license": "Research-Internal-Synthetic",
+  "limitations": "Synthetic lab distribution generated for deterministic baseline testing; not a substitute for CICIDS2017/UNSW-NB15 or live deployment evaluation.",
+  "row_count": 1200,
+  "seed": 20261216,
+  "sha256": "1b4bfc3b944d39332f8c1be740f325d592e1d42e89f98e44c014ee5bde3cc06d",
+  "source": "datasets/preprocessing/generate_benchmark_dataset.py",
+  "version": "0.1.0"
+}

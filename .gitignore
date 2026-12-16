@@ -34,6 +34,8 @@ datasets/*
 *.pt
 *.key
 *.pem
+ai-engine/model-registry/artifacts/*
+!ai-engine/model-registry/artifacts/.gitkeep
 
 # IDE / OS
 .vscode/
