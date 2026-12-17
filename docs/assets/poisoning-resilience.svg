@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 370" width="860" height="370" role="img" aria-labelledby="poisonTitle poisonDesc">
+  <title id="poisonTitle">Impact of training-label flip poisoning on F1, recall, and false-positive rate</title>
+  <desc id="poisonDesc">Grouped bar chart across 0%, 10%, and 25% flipped training labels. At 0%: F1 100%, recall 100%, FPR 0%. At 10% (84 labels): F1 97.73%, recall 97.73%, FPR 0.74%. At 25% (210 labels): F1 85.71%, recall 81.82%, FPR 2.94%.</desc>
+  <rect width="860" height="370" rx="14" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="859" height="369" rx="13.5" fill="none" stroke="#e2e8f0"/>
+
+  <g font-family="Segoe UI, system-ui, -apple-system, Arial, sans-serif">
+    <text x="24" y="33" font-size="18" font-weight="700" fill="#0f172a">Adversarial label-flip poisoning</text>
+    <text x="24" y="52" font-size="12" fill="#64748b">Training-label corruption of 840 rows · held-out test metrics</text>
+
+    <g font-size="11.5" fill="#334155">
+      <rect x="606" y="28" width="12" height="12" rx="3" fill="#0284c7"/>
+      <text x="623" y="38">F1</text>
+      <rect x="668" y="28" width="12" height="12" rx="3" fill="#16a34a"/>
+      <text x="685" y="38">Recall</text>
+      <rect x="742" y="28" width="12" height="12" rx="3" fill="#dc2626"/>
+      <text x="759" y="38">FPR</text>
+    </g>
+
+    <!-- grid + y-axis: 0% at 296, 100% at 76 -->
+    <g stroke="#e2e8f0" stroke-width="1">
+      <line x1="64" y1="76" x2="836" y2="76"/>
+      <line x1="64" y1="131" x2="836" y2="131"/>
+      <line x1="64" y1="186" x2="836" y2="186"/>
+      <line x1="64" y1="241" x2="836" y2="241"/>
+    </g>
+    <line x1="64" y1="296" x2="836" y2="296" stroke="#94a3b8" stroke-width="1.5"/>
+    <g font-size="11" fill="#64748b" text-anchor="end">
+      <text x="52" y="80">100%</text>
+      <text x="52" y="135">75%</text>
+      <text x="52" y="190">50%</text>
+      <text x="52" y="245">25%</text>
+      <text x="52" y="300">0%</text>
+    </g>
+
+    <!-- 0% flip: start 115.7, bars at 115.7 / 169.7 / 223.7 -->
+    <rect x="115.7" y="76" width="46" height="220" rx="4" fill="#0284c7"/>
+    <rect x="169.7" y="76" width="46" height="220" rx="4" fill="#16a34a"/>
+    <text x="138.7" y="70" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">100%</text>
+    <text x="192.7" y="70" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">100%</text>
+    <text x="246.7" y="289" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">0%</text>
+
+    <!-- 10% flip: start 373, bars at 373 / 427 / 481 -->
+    <rect x="373" y="81" width="46" height="215" rx="4" fill="#0284c7"/>
+    <rect x="427" y="81" width="46" height="215" rx="4" fill="#16a34a"/>
+    <rect x="481" y="294.4" width="46" height="1.6" rx="1" fill="#dc2626"/>
+    <text x="396" y="75" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">97.73%</text>
+    <text x="450" y="75" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">97.73%</text>
+    <text x="504" y="288" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">0.74%</text>
+
+    <!-- 25% flip: start 630.3, bars at 630.3 / 684.3 / 738.3 -->
+    <rect x="630.3" y="107.4" width="46" height="188.6" rx="4" fill="#0284c7"/>
+    <rect x="684.3" y="116" width="46" height="180" rx="4" fill="#16a34a"/>
+    <rect x="738.3" y="289.5" width="46" height="6.5" rx="2" fill="#dc2626"/>
+    <text x="653.3" y="101.4" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">85.71%</text>
+    <text x="707.3" y="110" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">81.82%</text>
+    <text x="761.3" y="283.5" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">2.94%</text>
+
+    <g font-size="12.5" font-weight="600" fill="#334155" text-anchor="middle">
+      <text x="192.7" y="320">0% flip (baseline)</text>
+      <text x="450" y="320">10% flip (84 rows)</text>
+      <text x="707.3" y="320">25% flip (210 rows)</text>
+    </g>
+    <text x="24" y="352" font-size="11" fill="#64748b">Source: ai-defense/poisoning-detection/poison_eval.py · synthetic lab-flows-benchmark training split</text>
+  </g>
+</svg>
