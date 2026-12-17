@@ -32,7 +32,7 @@ const PAGE_DESCRIPTIONS = {
   events: "Normalized Suricata, Zeek, and gateway telemetry. Filter with dropdowns and click any row to inspect metadata.",
   incidents: "Correlated multi-sensor alerts grouped into investigable security incidents. Trigger the constrained LLM analyst from any incident.",
   intel: "Threat Intelligence: watchlisted IPs, domains, and User-Agents used to enrich network telemetry and prioritize alerts.",
-  predictions: "Live ML anomaly scoring: every request inspected by the WAF sensor on :8090 is automatically scored by the Isolation Forest engine. Suspicious flows raise advisory alerts (action: alert) for review. Uncalibrated scores intentionally report confidence=null.",
+  predictions: "Live ML anomaly scoring: every request inspected by an App WAF is automatically scored by the Isolation Forest engine. Suspicious flows raise advisory alerts (action: alert) for review. Uncalibrated scores intentionally report confidence=null.",
   analyst: "Constrained LLM security analyst reports. Telemetry is secret-redacted and wrapped in <untrusted_network_evidence> delimiters.",
   models: "HMAC-signed ML model registry tracking SHA-256 verification status and held-out benchmark metrics.",
   policies: "Policies & Approvals: human-in-the-loop change gate. Draft firewall rules, approve & SHA-256 sign, deploy to gateways, or roll back to known-good.",
@@ -123,6 +123,7 @@ export default function App() {
   const [selectedIncidentKey, setSelectedIncidentKey] = useState("");
   const [drawerItem, setDrawerItem] = useState(null);
   const [analystResult, setAnalystResult] = useState(null);
+  const [analystLoading, setAnalystLoading] = useState(false);
   const [newNodeName, setNewNodeName] = useState("");
   const [newNodeHostname, setNewNodeHostname] = useState("");
   const [newNodeRegion, setNewNodeRegion] = useState("local-lab");
@@ -556,14 +557,24 @@ export default function App() {
     }
   }
 
-  async function handleRunAnalyze(incidentKey) {
-    if (!incidentKey) return;
+  async function handleRunAnalyze(incidentKey, evidenceEvents = null) {
+    if (analystLoading) return;
+    if (!incidentKey) {
+      setError("Select an incident or choose recent evidence before starting analysis.");
+      return;
+    }
+    if (evidenceEvents && evidenceEvents.length === 0) {
+      setError("There are no telemetry events available to analyze yet.");
+      return;
+    }
     try {
+      setAnalystLoading(true);
       setError("");
+      setAnalystResult(null);
       const res = await apiRequest("/api/v1/ai/analyze", {
         method: "POST",
         token,
-        body: { incident_id: incidentKey },
+        body: { incident_id: incidentKey, ...(evidenceEvents ? { events: evidenceEvents } : {}) },
       });
       setAnalystResult(res);
       setDrawerItem(null);
@@ -571,6 +582,8 @@ export default function App() {
       await loadAll(token);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setAnalystLoading(false);
     }
   }
 
@@ -625,6 +638,8 @@ export default function App() {
   const pendingPolicies = data.policies.filter((p) => ["draft", "pending_approval", "approved"].includes(p.status));
   const pendingPolicyCount = policyStats.pending_total ?? pendingPolicies.length;
   const gatewayNameById = Object.fromEntries(data.nodes.map((n) => [String(n.id), n.name]));
+  // App WAF gateways: nodes with metadata.purpose === "app_waf"
+  const appWafGateways = data.nodes.filter((n) => n.metadata && typeof n.metadata === "object" && n.metadata.purpose === "app_waf");
 
   const sensorSummary = eventSummary.by_sensor || EMPTY_EVENT_SUMMARY.by_sensor;
   const suriCount = sensorSummary.suricata?.total ?? 0;
@@ -808,10 +823,18 @@ export default function App() {
                       <span className="badge primary">Delimited + Redacted</span>
                     </div>
                     <div className="status-row">
-                      <span className="muted">Protected Web App</span>
-                      <a href="http://127.0.0.1:8090" target="_blank" rel="noreferrer" className="badge primary" style={{ textDecoration: "none" }}>
-                        :8090 Protected App
-                      </a>
+                      <span className="muted">Protected Apps</span>
+                      {appWafGateways.length > 0 ? (
+                        <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {appWafGateways.map((gw) => (
+                            <a key={gw.id} href={`http://127.0.0.1:${gw.metadata?.app_port || 8090}`} target="_blank" rel="noreferrer" className="badge primary" style={{ textDecoration: "none" }}>
+                              {gw.name}
+                            </a>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="badge warn">None registered</span>
+                      )}
                     </div>
                   </div>
 
@@ -1069,11 +1092,11 @@ export default function App() {
               </div>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Incident Key</th><th>Title</th><th>Severity</th><th>Status</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Incident Key</th><th>Title</th><th>Severity</th><th>Status</th></tr></thead>
                   <tbody>
                     {data.incidents.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="muted">No incidents recorded yet.</td>
+                        <td colSpan={4} className="muted">No incidents recorded yet.</td>
                       </tr>
                     )}
                     {data.incidents.map((inc) => (
@@ -1082,11 +1105,6 @@ export default function App() {
                         <td><strong>{inc.title}</strong></td>
                         <td><span className={`badge ${inc.severity === "high" ? "bad" : "warn"}`}>{inc.severity}</span></td>
                         <td><span className="badge">{inc.status}</span></td>
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <button type="button" className="btn" onClick={() => handleRunAnalyze(inc.incident_key)}>
-                            <Bot size={14} /> Analyze with LLM
-                          </button>
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1143,7 +1161,7 @@ export default function App() {
               <div className="card">
                 <div className="card-header">
                   <h3 className="card-title"><BrainCircuit size={16} /> Live ML Anomaly Engine</h3>
-                  <span className="badge good"><span className="dot" /> Watching :8090 live traffic</span>
+                  <span className="badge good"><span className="dot" /> Watching {appWafGateways.length} app WAF{appWafGateways.length !== 1 ? "s" : ""} live traffic</span>
                 </div>
                 <p className="muted" style={{ margin: "8px 0 0" }}>
                   Every request inspected by the WAF sensor is scored automatically by Isolation Forest through{" "}
@@ -1177,13 +1195,13 @@ export default function App() {
                     <tbody>
                       {data.predictions.length === 0 && (
                         <tr>
-                          <td colSpan={7} className="muted">No flows scored yet. Send traffic to the protected app on :8090 and live ML scores will appear here automatically.</td>
+                          <td colSpan={7} className="muted">No flows scored yet. Send traffic to a protected app ({appWafGateways.map(g => g.name).join(", ") || "none registered"}) and live ML scores will appear here automatically.</td>
                         </tr>
                       )}
                       {data.predictions.map((p) => (
                         <tr key={p.id}>
                           <td className="muted" style={{ whiteSpace: "nowrap" }}>{String(p.created_at || "").replace("T", " ").slice(0, 19)}</td>
-                          <td><span className={`badge ${p.source === "live_waf" ? "good" : ""}`}>{p.source === "live_waf" ? "Live :8090" : "Manual test"}</span></td>
+                          <td><span className={`badge ${p.source === "live_waf" ? "good" : ""}`}>{p.source === "live_waf" ? `Live :${p.dst_port ?? "?"}` : "Manual test"}</span></td>
                           <td>
                             <code className="mono">{p.flow_id}</code>
                             {p.source === "live_waf" && (
@@ -1319,15 +1337,32 @@ export default function App() {
                   <div className="field" style={{ flex: 1, minWidth: 220 }}>
                     <label>Select Incident to Analyze</label>
                     <select className="select" value={selectedIncidentKey} onChange={(e) => setSelectedIncidentKey(e.target.value)}>
+                      <option value="">{data.incidents.length ? "Select an incident…" : "No incidents — use recent evidence"}</option>
                       {data.incidents.map((inc) => (
                         <option key={inc.id} value={inc.incident_key}>{inc.incident_key} — {inc.title}</option>
                       ))}
                     </select>
                   </div>
-                  <button type="button" className="btn" style={{ alignSelf: "flex-end" }} onClick={() => handleRunAnalyze(selectedIncidentKey)}>
-                    <Bot size={14} /> Run Evidence-Grounded Analysis
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ alignSelf: "flex-end" }}
+                    disabled={analystLoading || (!selectedIncidentKey && data.events.length === 0)}
+                    onClick={() => selectedIncidentKey
+                      ? handleRunAnalyze(selectedIncidentKey)
+                      : handleRunAnalyze(`inc_recent_${Date.now()}`, data.events.slice(0, 10))}
+                  >
+                    <Bot size={14} /> {analystLoading ? "Analyzing…" : selectedIncidentKey ? "Run Evidence-Grounded Analysis" : "Analyze Recent Evidence"}
                   </button>
                 </div>
+                {!data.incidents.length && !data.events.length && (
+                  <div className="muted" style={{ marginTop: 12 }}>No telemetry is available yet. Generate or ingest an event, then return here to analyze it.</div>
+                )}
+                {analystLoading && (
+                  <div className="muted" role="status" style={{ marginTop: 12 }}>
+                    Sending minimized evidence to the analyst. The hosted model can take up to two minutes to respond.
+                  </div>
+                )}
               </div>
 
               {activeReport ? (
@@ -1454,6 +1489,7 @@ export default function App() {
         item={drawerItem}
         onClose={() => setDrawerItem(null)}
         onAnalyze={handleRunAnalyze}
+        analyzing={analystLoading}
       />
       <ChangePasswordDialog
         open={pwOpen}

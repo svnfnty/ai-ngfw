@@ -1,0 +1,30 @@
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # External model analysis can take over a minute on hosted tiers.
+    location = /api/v1/ai/analyze {
+        proxy_pass http://${API_WAF_HOST}:8080;
+        proxy_read_timeout 140s;
+        proxy_send_timeout 140s;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+
+    location /api/ {
+        proxy_pass http://${API_WAF_HOST}:8080/api/;
+        proxy_set_header Host $host;
+        # Overwrite rather than append so clients cannot smuggle a forged
+        # address into the trust chain that the API WAF forwards upstream.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

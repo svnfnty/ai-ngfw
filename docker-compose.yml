@@ -159,10 +159,11 @@ services:
     build:
       context: .
       dockerfile: ai-engine/Dockerfile
-    profiles: ["phase7"]
+    profiles: ["phase7", "phase8"]
     container_name: ai-ngfw-llm-analyst
     environment:
       AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
+      AI_DEFENSE_SHARED_KEY: ${AI_DEFENSE_SHARED_KEY:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_ENDPOINT: ${LLM_ENDPOINT:-}
       LLM_MODEL: ${LLM_MODEL:-}
@@ -210,13 +211,30 @@ services:
     container_name: ai-ngfw-api-waf
     depends_on:
       - control-plane-api
+      - llm-analyst
     environment:
       UPSTREAM_URL: http://control-plane-api:8080
+      UPSTREAM_HOST_HEADER: ${API_WAF_UPSTREAM_HOST_HEADER:-}
+      UPSTREAM_AUTH_HEADER_NAME: ${API_WAF_UPSTREAM_AUTH_HEADER_NAME:-}
+      UPSTREAM_AUTH_HEADER_VALUE: ${API_WAF_UPSTREAM_AUTH_HEADER_VALUE:-}
       CONTROL_PLANE_URL: http://control-plane-api:8080
       GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:-ngfw_gw_seeded_lab_token}
+      AI_NGFW_ANALYST_URL: http://llm-analyst:8002
+      AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
+      AI_DEFENSE_SHARED_KEY: ${AI_DEFENSE_SHARED_KEY:-}
+      AI_NGFW_AI_ADVISORY_ENABLED: ${AI_NGFW_AI_ADVISORY_ENABLED:-true}
       WAF_ENFORCE: ${AI_NGFW_API_WAF_ENFORCE:-true}
       ML_LIVE_ENABLED: ${AI_NGFW_API_WAF_ML_LIVE:-true}
       WAF_TELEMETRY_MODE: ${AI_NGFW_API_WAF_TELEMETRY_MODE:-alerts}
+      API_WAF_ANALYZE_TIMEOUT: ${API_WAF_ANALYZE_TIMEOUT:-135}
+      API_WAF_BLOCKED_THRESHOLD: ${API_WAF_BLOCKED_THRESHOLD:-4}
+      API_WAF_BLOCKED_WINDOW: ${API_WAF_BLOCKED_WINDOW:-60}
+      API_WAF_ABUSE_BLOCK_SECONDS: ${API_WAF_ABUSE_BLOCK_SECONDS:-600}
+      AI_NGFW_ADVISORY_TIMEOUT_SECONDS: ${AI_NGFW_ADVISORY_TIMEOUT_SECONDS:-60}
+      AI_NGFW_ADVISORY_SOURCE_COOLDOWN: ${AI_NGFW_ADVISORY_SOURCE_COOLDOWN:-300}
+      AI_NGFW_ADVISORY_GLOBAL_PER_MINUTE: ${AI_NGFW_ADVISORY_GLOBAL_PER_MINUTE:-1}
+      AI_NGFW_TRUST_RAILWAY_EDGE_IP: ${AI_NGFW_TRUST_RAILWAY_EDGE_IP:-false}
+      API_WAF_MAX_BODY_BYTES: ${API_WAF_MAX_BODY_BYTES:-262144}
       API_WAF_DST_IP: 127.0.0.1
       API_WAF_DST_PORT: 8080
     ports:
@@ -231,27 +249,10 @@ services:
     container_name: ai-ngfw-dashboard
     depends_on:
       - api-waf
+    environment:
+      API_WAF_HOST: ${API_WAF_HOST:-api-waf}
     ports:
       - "127.0.0.1:5173:80"
-    mem_limit: 128m
-
-  waf-sensor:
-    build:
-      context: .
-      dockerfile: sensors/waf-proxy/Dockerfile
-    profiles: ["phase8", "waf-demo"]
-    container_name: ai-ngfw-waf-sensor
-    depends_on:
-      - control-plane-api
-    environment:
-      CONTROL_PLANE_URL: http://control-plane-api:8080
-      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:-ngfw_gw_seeded_lab_token}
-      WAF_ENFORCE: ${AI_NGFW_WAF_ENFORCE:-true}
-      ML_LIVE_ENABLED: ${AI_NGFW_ML_LIVE:-true}
-      SENSOR_ML_DST_PORT: ${SENSOR_ML_DST_PORT:-8090}
-      SENSOR_DST_IP: 172.28.20.10
-    ports:
-      - "127.0.0.1:8090:8090"
     mem_limit: 128m
 
 networks:

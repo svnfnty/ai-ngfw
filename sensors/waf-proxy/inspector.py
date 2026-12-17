@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 import time
+import unicodedata
 import urllib.parse
 import uuid
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from datetime import datetime, timezone
 from typing import Any
 
@@ -55,23 +57,76 @@ SENSITIVE_RECON_PATHS: tuple[str, ...] = (
     "/admin",
 )
 
+API_DOCUMENTATION_PATHS: tuple[str, ...] = ("/docs", "/redoc", "/openapi.json")
+
 SECRET_KEY_RE = re.compile(r"(?i)(password|passwd|secret|token|authorization|api_key)")
+SECRET_VALUE_RE = re.compile(
+    r"(?i)((?:password|passwd|secret|token|authorization|api[_-]?key)\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^&\s,;}]+)"
+)
+SQL_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\r\n]*|\#[^\r\n]*", re.DOTALL)
+
+
+def _decode_layers(value: str, passes: int = 4) -> str:
+    """Decode common nested URL/HTML encodings before applying signatures."""
+    decoded = value
+    for _ in range(passes):
+        next_value = html.unescape(urllib.parse.unquote_plus(decoded))
+        # JSON unicode escapes and escaped slashes are common in API payloads.
+        next_value = re.sub(
+            r"\\u([0-9a-fA-F]{4})",
+            lambda match: chr(int(match.group(1), 16)),
+            next_value,
+        ).replace(r"\/", "/")
+        if next_value == decoded:
+            break
+        decoded = next_value
+    return decoded
+
+
+def _normalize_attack_text(value: str) -> tuple[str, str]:
+    """Return comment-preserving and comment-joining forms for signature checks."""
+    decoded = unicodedata.normalize("NFKC", _decode_layers(value))
+    # SQL comments can separate tokens or split a keyword (e.g. UN/**/ION).
+    # Check both interpretations while forwarding the untouched request upstream.
+    variants = (SQL_COMMENT_RE.sub(" ", decoded), SQL_COMMENT_RE.sub("", decoded))
+    normalized = []
+    for variant in variants:
+        variant = "".join(" " if ord(char) < 32 else char for char in variant)
+        normalized.append(re.sub(r"\s+", " ", variant).strip())
+    return normalized[0], normalized[1]
 
 
 class ReconRateTracker:
     """Sliding window tracker and temporary blocklist for directory / 404 burst scans."""
 
-    def __init__(self, threshold: int = 4, window_seconds: float = 30.0, block_seconds: float = 60.0) -> None:
+    def __init__(
+        self,
+        threshold: int = 4,
+        window_seconds: float = 30.0,
+        block_seconds: float = 60.0,
+        max_sources: int = 8192,
+    ) -> None:
         self.threshold = threshold
         self.window_seconds = window_seconds
         self.block_seconds = block_seconds
+        self.max_sources = max(128, max_sources)
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._blocked_until: dict[str, float] = {}
+        self._last_seen: OrderedDict[str, float] = OrderedDict()
+
+    def _touch(self, src_ip: str, ts: float) -> None:
+        self._last_seen[src_ip] = ts
+        self._last_seen.move_to_end(src_ip)
+        while len(self._last_seen) > self.max_sources:
+            expired_ip, _ = self._last_seen.popitem(last=False)
+            self._hits.pop(expired_ip, None)
+            self._blocked_until.pop(expired_ip, None)
 
     def is_blocked(self, src_ip: str, now: float | None = None) -> bool:
         ts = time.monotonic() if now is None else now
         until = self._blocked_until.get(src_ip, 0.0)
         if until > ts:
+            self._touch(src_ip, ts)
             return True
         if src_ip in self._blocked_until:
             del self._blocked_until[src_ip]
@@ -79,6 +134,7 @@ class ReconRateTracker:
 
     def record_unknown_path(self, src_ip: str, now: float | None = None) -> int:
         ts = time.monotonic() if now is None else now
+        self._touch(src_ip, ts)
         bucket = self._hits[src_ip]
         bucket.append(ts)
         cutoff = ts - self.window_seconds
@@ -111,9 +167,9 @@ class LiveFlowTracker:
 
 
 def _redact_preview(text: str, max_len: int = 240) -> str:
-    cleaned = text.replace("\x00", "").strip()
+    cleaned = _decode_layers(text).replace("\x00", "").strip()
     if SECRET_KEY_RE.search(cleaned):
-        cleaned = re.sub(r"(?i)(password|passwd|secret|token|api_key)\s*=\s*[^&\s]+", r"\1=[REDACTED]", cleaned)
+        cleaned = SECRET_VALUE_RE.sub(r"\1[REDACTED]", cleaned)
     return cleaned[: max_len - 3] + "..." if len(cleaned) > max_len else cleaned
 
 
@@ -131,14 +187,14 @@ def inspect_http_request(
 ) -> dict[str, Any]:
     """Inspect an HTTP request for active attacks or passive scanning and return verdict + normalized event."""
     norm_method = method.strip().upper()
-    decoded_target = urllib.parse.unquote_plus(raw_target)
+    decoded_target = _decode_layers(raw_target)
     path_only = decoded_target.split("?", 1)[0] or "/"
-    combined_payload = f"{decoded_target} {urllib.parse.unquote_plus(body_text)}".strip()
+    normalized_payloads = _normalize_attack_text(f"{raw_target} {body_text}")
 
     matched_rules: list[dict[str, Any]] = []
 
     for rule_id, sig_name, pattern in ACTIVE_THREAT_RULES:
-        if pattern.search(combined_payload):
+        if any(pattern.search(payload) for payload in normalized_payloads):
             matched_rules.append({"rule_id": rule_id, "signature": sig_name, "severity": 3, "category": "active_threat"})
 
     if user_agent and SCANNER_UA_RE.search(user_agent):
@@ -150,6 +206,14 @@ def inspect_http_request(
         })
 
     lower_path = path_only.lower()
+    if any(lower_path == p or lower_path.startswith(f"{p}/") for p in API_DOCUMENTATION_PATHS):
+        matched_rules.append({
+            "rule_id": "200007",
+            "signature": "AI-NGFW API Documentation Endpoint Blocked",
+            "severity": 2,
+            "category": "policy_block",
+        })
+
     if any(lower_path == p or lower_path.startswith(f"{p}/") for p in SENSITIVE_RECON_PATHS):
         matched_rules.append({
             "rule_id": "200005",
@@ -158,7 +222,8 @@ def inspect_http_request(
             "category": "passive_scan",
         })
 
-    is_unknown_path = lower_path not in KNOWN_APP_PATHS
+    is_known_path = lower_path in KNOWN_APP_PATHS
+    is_unknown_path = not is_known_path
     burst_count = 0
     burst_blocked = False
     if track_unknown_paths and rate_tracker is not None and rate_tracker.is_blocked(client_ip):
@@ -180,7 +245,12 @@ def inspect_http_request(
                 "category": "burst_block",
             })
 
-    has_blocking_threat = any(r["category"] in {"active_threat", "burst_block"} for r in matched_rules)
+    # Explicit scanner identities are actionable. Payload rules remain the primary
+    # defense because a scanner can trivially change its User-Agent.
+    has_blocking_threat = any(
+        r["category"] in {"active_threat", "burst_block", "policy_block"} or r["rule_id"] == "200004"
+        for r in matched_rules
+    )
     has_alert = len(matched_rules) > 0
     max_severity = max((int(r["severity"]) for r in matched_rules), default=1)
     primary_sig = matched_rules[0]["signature"] if matched_rules else f"HTTP {norm_method} {path_only[:64]}"

@@ -14,3 +14,17 @@ AIDRE is integrated across all three planes of AI-NGFW to protect both the super
 | Control-plane & policy tampering | `policy-engine/signing/integrity.py`, `policy-engine/rollback/deployer.py` | Canonical SHA-256 + HMAC-SHA256 verification, `nft -c -f` dry-run validation, automatic rollback to `known_good.nft`, and `offline_resilient` gateway sync |
 | AI compromise containment | `ai-engine/model-registry/serve.py` (`/admin/disable`), `policy-engine/recommendations/risk_response.py` | Level 4 containment disables compromised AI inference (`503`) while `nftables` continues enforcing trusted baseline policies |
 
+# Encrypted WAF-to-analyst channel
+
+The inline WAF remains the enforcement authority. For severity 2+ alerts, it can send a minimized event asynchronously to the internal LLM analyst over an AES-256-GCM authenticated-encryption envelope. The analyst returns an encrypted advisory; the WAF records only the report severity/model in its logs and never applies the AI recommendation automatically. A missing key, unavailable analyst, or full advisory queue does not weaken or delay deterministic WAF enforcement.
+
+Set `AI_DEFENSE_SHARED_KEY` to a fresh 32-byte key encoded as Base64 in the local `.env` file. Generate one with `openssl rand -base64 32`. The same value must be available to the WAF and analyst containers. The channel uses a fresh random nonce per message, binds the protocol version as authenticated data, rejects stale messages, and rejects replayed message IDs within the analyst process. Rotate the key after either endpoint is compromised. Keep this key out of source control and logs.
+
+This is a machine-to-machine confidentiality and integrity boundary, not a secret prompt language. Any component holding the key can read and create messages. LLM output remains advisory and must never directly change firewall policy.
+
+## Host-header bypass and repeated scans
+
+The API WAF validates `Host` before routing shortcuts, uses the ASGI-routed path for security decisions, fixes the upstream `Host`/`X-Forwarded-Host`, disables its own docs UI, and blocks `/docs`, `/redoc`, and `/openapi.json`. Demo and analyst FastAPI apps also disable their generated docs endpoints. FastAPI/Starlette dependencies are pinned to the patched line.
+
+Repeated high-confidence WAF blocks trigger a per-container cooldown (default: 4 blocked requests in 60 seconds, then 10 minutes). Unknown-route bursts have a separate cooldown. These counters are in-memory and keyed by source IP: they slow a single source but do not stop VPN/IP hopping or coordinate bans across WAF containers. Internet-facing deployments should put the sensors behind a shared edge rate limiter/bot-control service and correlate behavior across IPs; use IP, subnet, and ASN reputation as signals, not as identity.
+

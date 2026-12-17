@@ -80,5 +80,59 @@ class DatabaseSeeder extends Seeder
                 'updated_at' => $now,
             ],
         ]);
+
+        // Seed threat intelligence (watchlisted indicators used to enrich alerts).
+        DB::table('threat_intelligence')->insert([
+            [
+                'organization_id' => $orgId,
+                'indicator' => '45.77.102.140',
+                'indicator_type' => 'ip',
+                'source' => 'abuse.ch',
+                'severity' => 3,
+                'tags' => json_encode(['malware', 'c2', 'emotet']),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'organization_id' => $orgId,
+                'indicator' => '185.220.101.1',
+                'indicator_type' => 'ip',
+                'source' => 'firehol',
+                'severity' => 2,
+                'tags' => json_encode(['tor', 'exit-node']),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'organization_id' => $orgId,
+                'indicator' => 'malicious-download.example.com',
+                'indicator_type' => 'domain',
+                'source' => 'alienvault',
+                'severity' => 3,
+                'tags' => json_encode(['malware', 'trojan']),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'organization_id' => $orgId,
+                'indicator' => 'Mozilla/5.0 (compatible; Masscan/1.0)',
+                'indicator_type' => 'user_agent',
+                'source' => 'custom',
+                'severity' => 1,
+                'tags' => json_encode(['scanner', 'recon']),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
+                'organization_id' => $orgId,
+                'indicator' => 'evilbot/2.0',
+                'indicator_type' => 'user_agent',
+                'source' => 'custom',
+                'severity' => 2,
+                'tags' => json_encode(['bot', 'credential-stuffing']),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+        ]);
     }
 }

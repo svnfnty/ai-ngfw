@@ -85,12 +85,16 @@ Record verified tool versions below once installed:
 |---|---|---|
 | `http://127.0.0.1:8080` | **API WAF → Laravel control plane** | All `/api/v1/*` traffic is inspected and blocked on SQLi/XSS/path traversal. `/health` reports the WAF itself. |
 | `http://127.0.0.1:5173` | React dashboard | Proxies `/api/` through the API WAF; never talks to Laravel directly. |
-| `http://127.0.0.1:8090` | Built-in WAF sensor / NovaCart app | Separate protected demo application. |
+| `http://127.0.0.1:8090` | **App WAF → NovaCart demo store** | NovaCart app runs internally (no host port); WAF inspects every request, blocks attacks, ships telemetry. |
 
 Start the lab with:
 
 ```bash
+# Core control plane + API WAF
 docker compose --profile phase8 up -d --build
+
+# NovaCart demo store + its App WAF (replaces old waf-sensor)
+docker compose -f docker-compose.yml -f sensors/novacart/novacart-waf.fragment.yml up -d novacart novacart-waf
 ```
 
 The Laravel container (`control-plane-api:8080`) has **no host port**. If the WAF is unavailable and you need an emergency bypass, add a temporary `ports: ["127.0.0.1:8081:8080"]` mapping to `control-plane-api` and reach it on `:8081`, then remove it afterwards.

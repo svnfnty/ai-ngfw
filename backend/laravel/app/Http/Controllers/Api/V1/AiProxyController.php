@@ -272,13 +272,45 @@ class AiProxyController extends Controller
             'events' => ['nullable', 'array', 'max:25'],
         ]);
 
-        $events = $validated['events'] ?? DB::table('security_events')
-            ->where('organization_id', $user->organization_id)
-            ->orderByDesc('occurred_at')
-            ->limit(10)
-            ->get()
-            ->map(fn ($e) => (array) $e)
-            ->all();
+        $events = $validated['events'] ?? null;
+        if ($events === null) {
+            $events = [];
+            $incident = DB::table('incidents')
+                ->where('organization_id', $user->organization_id)
+                ->where('incident_key', $validated['incident_id'])
+                ->first();
+
+            // Incident summaries retain the event that opened the incident.
+            // Use its correlation ID so analysis receives relevant evidence,
+            // instead of unrelated recent events from the whole organization.
+            if ($incident && preg_match('/\b(?:event|flow)\s+([A-Za-z0-9_.:-]{1,80})\b/i', (string) $incident->summary, $matches)) {
+                $trigger = DB::table('security_events')
+                    ->where('organization_id', $user->organization_id)
+                    ->where('event_id', $matches[1])
+                    ->first();
+                if ($trigger) {
+                    $query = DB::table('security_events')
+                        ->where('organization_id', $user->organization_id);
+                    if ($trigger->correlation_id) {
+                        $query->where('correlation_id', $trigger->correlation_id);
+                    } else {
+                        $query->where('event_id', $trigger->event_id);
+                    }
+                    $events = $query->orderBy('occurred_at')->limit(25)
+                        ->get()->map(fn ($e) => (array) $e)->all();
+                }
+            }
+
+            if (empty($events)) {
+                $events = DB::table('security_events')
+                    ->where('organization_id', $user->organization_id)
+                    ->orderByDesc('occurred_at')
+                    ->limit(10)
+                    ->get()
+                    ->map(fn ($e) => (array) $e)
+                    ->all();
+            }
+        }
 
         if (empty($events)) {
             return response()->json(['error' => 'No evidence events available for analysis'], 422);
@@ -289,7 +321,8 @@ class AiProxyController extends Controller
 
         if ($analystUrl) {
             try {
-                $resp = Http::timeout(10)
+                // Free hosted models can take over a minute to return a complete analysis.
+                $resp = Http::timeout(125)
                     ->withHeaders(['X-API-Key' => env('AI_NGFW_ANALYST_API_KEY', 'dev-lab-analyst-key')])
                     ->post(rtrim($analystUrl, '/') . '/analyze', [
                         'incident_id' => $validated['incident_id'],

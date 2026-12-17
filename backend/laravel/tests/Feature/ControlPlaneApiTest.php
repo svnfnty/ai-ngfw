@@ -431,9 +431,10 @@ class ControlPlaneApiTest extends TestCase
             ->assertJsonPath('pagination.total', 5)
             ->assertJsonCount(2, 'networks');
 
+        // Threat intel: 5 from DatabaseSeeder + 5 from test data = 10 total for this org
         $this->getJson('/api/v1/threat-intel?per_page=2', $adminHeaders)
             ->assertOk()
-            ->assertJsonPath('pagination.total', 5)
+            ->assertJsonPath('pagination.total', 10)
             ->assertJsonCount(2, 'indicators');
     }
 

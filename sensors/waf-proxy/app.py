@@ -8,6 +8,7 @@ import json
 import math
 import os
 import queue
+import re
 import threading
 import time
 import urllib.error
@@ -26,6 +27,7 @@ WAF_ENFORCE = os.environ.get("WAF_ENFORCE", "true").lower() in {"1", "true", "ye
 SENSOR_DST_IP = os.environ.get("SENSOR_DST_IP", "172.28.20.10")
 ML_LIVE_ENABLED = os.environ.get("ML_LIVE_ENABLED", "true").lower() in {"1", "true", "yes"}
 SENSOR_ML_DST_PORT = int(os.environ.get("SENSOR_ML_DST_PORT", "8090"))
+MAX_BODY_BYTES = int(os.environ.get("WAF_MAX_BODY_BYTES", str(256 * 1024)))
 
 DEMO_PRODUCTS = [
     {"sku": "FW-100", "name": "Edge NGFW Appliance", "zone": "Perimeter"},
@@ -33,7 +35,13 @@ DEMO_PRODUCTS = [
     {"sku": "MON-310", "name": "Zero-Trust Telemetry Collector", "zone": "Core"},
 ]
 
-app = FastAPI(title="AI-NGFW Protected Web App Example", version="1.0.0")
+app = FastAPI(
+    title="AI-NGFW Protected Web App Example",
+    version="1.0.0",
+    openapi_url=None,
+    docs_url=None,
+    redoc_url=None,
+)
 _rate_tracker = ReconRateTracker(threshold=4, window_seconds=30.0)
 _live_tracker = LiveFlowTracker(window_seconds=60.0)
 _ml_queue: "queue.Queue[dict[str, Any]]" = queue.Queue(maxsize=500)
@@ -48,6 +56,38 @@ def _normalize_client_ip(request: Request) -> str:
         return str(ipaddress.ip_address(candidate))
     except ValueError:
         return "172.28.10.10"
+
+
+_HOST_LABEL_RE = re.compile(r"(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _valid_host_authority(value: str) -> bool:
+    if not value or len(value) > 255 or value.endswith(":"):
+        return False
+    if any(ord(char) <= 32 or ord(char) >= 127 or char in "/?#@\\,%" for char in value):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(f"//{value}")
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return False
+    if not hostname or parsed.path or parsed.query or parsed.fragment or parsed.username is not None:
+        return False
+    try:
+        ipaddress.ip_address(hostname)
+        return True
+    except ValueError:
+        labels = hostname.rstrip(".").split(".")
+        return bool(labels) and all(len(label) <= 63 and _HOST_LABEL_RE.fullmatch(label) for label in labels)
+
+
+def _raw_request_target(request: Request) -> str:
+    raw_path = request.scope.get("raw_path")
+    path = raw_path.decode("latin-1") if isinstance(raw_path, bytes) else str(request.scope.get("path") or "/")
+    raw_query = request.scope.get("query_string")
+    query = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else ""
+    return f"{path}?{query}" if query else path
 
 
 def _post_gateway_json(path: str, payload: dict[str, Any]) -> None:
@@ -227,14 +267,21 @@ def _render_portal(query: str = "", message: str = "") -> str:
 
 @app.middleware("http")
 async def waf_inspection_middleware(request: Request, call_next: Any) -> Response:
-    raw_path = request.url.path or "/"
+    raw_path = str(request.scope.get("path") or "/")
+    if not _valid_host_authority(request.headers.get("host", "")):
+        return JSONResponse(status_code=400, content={"error": "invalid_host_header"})
     if raw_path in {"/health", "/favicon.ico"}:
         return await call_next(request)
 
     started = time.perf_counter()
-    raw_target = f"{raw_path}?{request.url.query}" if request.url.query else raw_path
+    raw_target = _raw_request_target(request)
+    declared_length = request.headers.get("content-length", "")
+    if declared_length.isdigit() and int(declared_length) > MAX_BODY_BYTES:
+        return JSONResponse(status_code=413, content={"error": "Request body exceeds the WAF limit", "limit_bytes": MAX_BODY_BYTES})
     body_bytes = await request.body()
-    body_preview = body_bytes[:4096].decode("utf-8", errors="replace") if body_bytes else ""
+    if len(body_bytes) > MAX_BODY_BYTES:
+        return JSONResponse(status_code=413, content={"error": "Request body exceeds the WAF limit", "limit_bytes": MAX_BODY_BYTES})
+    body_preview = body_bytes.decode("utf-8", errors="replace") if body_bytes else ""
     client_ip = _normalize_client_ip(request)
 
     verdict = inspect_http_request(
@@ -254,18 +301,13 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
         _ship_async(event)
 
     if WAF_ENFORCE and verdict["blocked"]:
-        sig = html.escape(event["signature"])
-        eid = html.escape(event["event_id"])
         status_code = 429 if verdict.get("burst_blocked") else 403
-        heading = "429 Too Many Requests — Burst Scan Blocked" if status_code == 429 else "403 Forbidden — Blocked by AI-NGFW WAF Sensor"
-        block_body = (
-            "<!doctype html><html><body style='font-family:system-ui;background:#0f172a;color:#f8fafc;padding:40px;'>"
-            f"<h1>{heading}</h1>"
-            f"<p><strong>Rule:</strong> {sig}</p>"
-            f"<p><strong>Event ID:</strong> <code>{eid}</code> (logged to Control Plane &amp; Incident Queue)</p>"
-            "<p><a href='/' style='color:#60a5fa;'>Return to NovaCart Portal</a></p>"
-            "</body></html>"
-        )
+        block_body = {
+            "error": "access_denied",
+            "code": "AI_NGFW_ACCESS_DENIED",
+            "message": "This protected service has blocked your request. Stop automated requests to this service.",
+            "status": status_code,
+        }
         conn_freq, failed_ratio = _live_tracker.record(client_ip, True)
         _enqueue_live_flow(_build_live_flow(
             event=event,
@@ -275,11 +317,14 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
             src_ip=client_ip,
             duration_sec=time.perf_counter() - started,
             status_code=status_code,
-            dst_bytes=len(block_body.encode("utf-8")),
+            dst_bytes=len(json.dumps(block_body).encode("utf-8")),
             conn_freq_window=conn_freq,
             failed_conn_ratio=failed_ratio,
         ))
-        return HTMLResponse(status_code=status_code, content=block_body)
+        response_headers = {"X-AI-NGFW-Blocked": "true"}
+        if status_code == 429:
+            response_headers["Retry-After"] = str(int(_rate_tracker.block_seconds))
+        return JSONResponse(status_code=status_code, content=block_body, headers=response_headers)
 
     response = await call_next(request)
     status_code = response.status_code

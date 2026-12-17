@@ -1,0 +1,20 @@
+# Override for Windows host exposure.
+# Bind the AI-NGFW public ports to 0.0.0.0 so they are reachable
+# from other machines (e.g., Kali Linux in VMware NAT mode).
+
+services:
+  novacart-waf:
+    ports: !override
+      - "0.0.0.0:8090:8080"
+
+  taskmanager-waf:
+    ports: !override
+      - "0.0.0.0:8086:8080"
+
+  api-waf:
+    ports: !override
+      - "0.0.0.0:8080:8080"
+
+  dashboard:
+    ports: !override
+      - "0.0.0.0:5173:80"

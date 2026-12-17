@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 
-export default function EventDrawer({ item, onClose, onAnalyze }) {
+export default function EventDrawer({ item, onClose, onAnalyze, analyzing = false }) {
   if (!item) return null;
 
   const isIncident = Boolean(item.incident_key);
@@ -62,8 +62,8 @@ export default function EventDrawer({ item, onClose, onAnalyze }) {
             <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>Incident Summary</div>
             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>{item.summary}</p>
             <div style={{ marginTop: 12 }}>
-              <button type="button" className="btn" onClick={() => onAnalyze?.(item.incident_key)}>
-                Investigate with LLM Analyst
+              <button type="button" className="btn" disabled={analyzing} onClick={() => onAnalyze?.(item.incident_key)}>
+                {analyzing ? "Analyzing…" : "Investigate with LLM Analyst"}
               </button>
             </div>
           </div>

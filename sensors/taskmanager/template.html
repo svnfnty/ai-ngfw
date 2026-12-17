@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaskManager — AI-NGFW Protected Demo API</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --text: #1e293b; --muted: #64748b;
+      --primary: #1e3a8a; --primary-hover: #1e40a0; --accent: #0ea5e9;
+      --border: #e2e8f0; --success: #16a34a; --warn: #f59e0b; --danger: #dc2626;
+      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
+      --shadow-lg: 0 10px 25px rgba(0,0,0,0.12);
+      --radius: 12px; --radius-sm: 8px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; min-height: 100vh; }
+    .header { background: var(--card); border-bottom: 1px solid var(--border); padding: 1rem 2rem; position: sticky; top: 0; z-index: 100; }
+    .header-inner { max-width: 1000px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .logo { font-weight: 700; font-size: 1.5rem; color: var(--primary); letter-spacing: -0.02em; }
+    .badge-waf { background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); color: var(--primary); padding: 0.35rem 0.85rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem; }
+    .badge-waf::before { content: ""; width: 7px; height: 7px; background: var(--primary); border-radius: 50%; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    main { max-width: 1000px; margin: 0 auto; padding: 2rem; }
+    .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 2rem; flex-wrap: wrap; }
+    .hero h1 { font-size: 2rem; font-weight: 700; color: var(--text); letter-spacing: -0.03em; }
+    .hero p { color: var(--muted); max-width: 500px; }
+    .btn-new { background: var(--primary); color: white; border: none; padding: 0.65rem 1.25rem; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.9rem; cursor: pointer; transition: background 0.15s, transform 0.1s; display: flex; align-items: center; gap: 0.5rem; }
+    .btn-new:hover { background: var(--primary-hover); }
+    .btn-new:active { transform: scale(0.98); }
+    .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+    .column { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; min-height: 400px; }
+    .column-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); }
+    .column-title { font-weight: 600; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .column-count { background: var(--bg); color: var(--text); font-size: 0.75rem; font-weight: 600; padding: 0.2rem 0.5rem; border-radius: 999px; }
+    .task-list { min-height: 300px; }
+    .task-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 0.75rem; cursor: pointer; transition: all 0.15s; }
+    .task-card:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+    .task-card.dragging { opacity: 0.5; }
+    .task-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem; }
+    .task-title { font-weight: 600; font-size: 0.95rem; }
+    .task-priority { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; padding: 0.15rem 0.45rem; border-radius: 999px; }
+    .task-priority.high { background: #fef2f2; color: var(--danger); }
+    .task-priority.medium { background: #fffbeb; color: var(--warn); }
+    .task-priority.low { background: #f0fdf4; color: var(--success); }
+    .task-desc { color: var(--muted); font-size: 0.8rem; margin-bottom: 0.75rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .task-meta { display: flex; gap: 0.75rem; font-size: 0.75rem; color: var(--muted); }
+    .task-id { font-family: monospace; background: var(--card); padding: 0.1rem 0.4rem; border-radius: 4px; }
+    .empty-state { text-align: center; color: var(--muted); padding: 2rem 1rem; font-size: 0.85rem; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.4); z-index: 200; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
+    .modal-overlay.open { opacity: 1; visibility: visible; }
+    .modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.95); background: var(--card); border-radius: var(--radius); padding: 1.5rem; width: 90%; max-width: 500px; z-index: 201; box-shadow: var(--shadow-lg); opacity: 0; visibility: hidden; transition: all 0.2s; }
+    .modal.open { opacity: 1; visibility: visible; transform: translate(-50%, -50%) scale(1); }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .modal-title { font-weight: 600; font-size: 1.1rem; }
+    .modal-close { background: none; border: none; font-size: 1.5rem; color: var(--muted); cursor: pointer; line-height: 1; }
+    .form-group { margin-bottom: 1rem; }
+    .form-label { display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 0.4rem; color: var(--text); }
+    .form-input, .form-select, .form-textarea { width: 100%; padding: 0.6rem 0.85rem; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: inherit; font-size: 0.9rem; background: var(--card); color: var(--text); transition: border-color 0.15s, box-shadow 0.15s; }
+    .form-input:focus, .form-select:focus, .form-textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(30,58,138,0.15); }
+    .form-textarea { min-height: 100px; resize: vertical; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+    .btn { padding: 0.65rem 1.25rem; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.9rem; cursor: pointer; border: none; transition: all 0.15s; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--border); }
+    .btn-danger { background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; }
+    .btn-danger:hover { background: #fee2e2; }
+    .toast { position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(100px); background: var(--text); color: white; padding: 1rem 1.5rem; border-radius: var(--radius); box-shadow: var(--shadow-lg); z-index: 300; opacity: 0; transition: all 0.3s; }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .footer { text-align: center; padding: 2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--border); margin-top: 3rem; }
+    .footer code { background: var(--bg); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.8rem; }
+    @media (max-width: 900px) {
+      .board { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">TaskManager</div>
+      <div class="badge-waf">Protected by AI-NGFW</div>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Task Board</h1>
+        <p>Kanban-style task management. Every API call inspected by the AI-NGFW App WAF on port 8086.</p>
+      </div>
+      <button class="btn-new" id="btn-new-task">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New Task
+      </button>
+    </div>
+    <div class="board">
+      <section class="column" data-status="todo">
+        <div class="column-header">
+          <span class="column-title">To Do</span>
+          <span class="column-count" id="count-todo">0</span>
+        </div>
+        <div class="task-list" id="list-todo"></div>
+      </section>
+      <section class="column" data-status="in_progress">
+        <div class="column-header">
+          <span class="column-title">In Progress</span>
+          <span class="column-count" id="count-in_progress">0</span>
+        </div>
+        <div class="task-list" id="list-in_progress"></div>
+      </section>
+      <section class="column" data-status="done">
+        <div class="column-header">
+          <span class="column-title">Done</span>
+          <span class="column-count" id="count-done">0</span>
+        </div>
+        <div class="task-list" id="list-done"></div>
+      </section>
+    </div>
+  </main>
+  <footer class="footer">
+    Client IP seen by app: <code id="client-ip">{client_ip}</code> (via WAF <code>X-Forwarded-For</code>)<br>
+    <a href="/api/tasks">JSON API</a> · <a href="/health">Health</a> · <a href="/api/search?q=">Search</a>
+  </footer>
+
+  <!-- Modal Overlay -->
+  <div class="modal-overlay" id="modal-overlay"></div>
+  <!-- Task Modal -->
+  <div class="modal" id="task-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-title">New Task</h2>
+      <button class="modal-close" id="modal-close" aria-label="Close">&times;</button>
+    </div>
+    <form id="task-form">
+      <input type="hidden" name="id" id="form-id">
+      <div class="form-group">
+        <label class="form-label" for="form-title">Title *</label>
+        <input type="text" class="form-input" id="form-title" name="title" required placeholder="Enter task title">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="form-desc">Description</label>
+        <textarea class="form-textarea" id="form-desc" name="description" placeholder="Optional description"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="form-status">Status</label>
+          <select class="form-select" id="form-status" name="status">
+            <option value="todo">To Do</option>
+            <option value="in_progress">In Progress</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="form-priority">Priority</label>
+          <select class="form-select" id="form-priority" name="priority">
+            <option value="high">High</option>
+            <option value="medium" selected>Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-submit">Create Task</button>
+      </div>
+    </form>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    let tasks = [];
+    let editingId = null;
+
+    function showToast(msg) {
+      const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2500);
+    }
+    function openModal(task) {
+      editingId = task ? task.id : null;
+      $('#modal-title').textContent = task ? 'Edit Task' : 'New Task';
+      $('#btn-submit').textContent = task ? 'Save Changes' : 'Create Task';
+      $('#form-id').value = task ? task.id : '';
+      $('#form-title').value = task ? task.title : '';
+      $('#form-desc').value = task ? task.description : '';
+      $('#form-status').value = task ? task.status : 'todo';
+      $('#form-priority').value = task ? task.priority : 'medium';
+      $('#task-modal').classList.add('open');
+      $('#modal-overlay').classList.add('open');
+      $('#form-title').focus();
+    }
+    function closeModal() {
+      $('#task-modal').classList.remove('open');
+      $('#modal-overlay').classList.remove('open');
+      editingId = null;
+    }
+    function render() {
+      const byStatus = { todo: [], in_progress: [], done: [] };
+      tasks.forEach(t => byStatus[t.status].push(t));
+      Object.keys(byStatus).forEach(status => {
+        const list = _sortTasks(byStatus[status]);
+        const el = $('#list-' + status);
+        const countEl = $('#count-' + status);
+        countEl.textContent = list.length;
+        if (list.length === 0) {
+          el.innerHTML = '<div class="empty-state">No tasks</div>';
+          return;
+        }
+        el.innerHTML = list.map(t => `
+          <article class="task-card" data-id="${t.id}" tabindex="0" role="button" aria-label="Edit ${htmlEscape(t.title)}">
+            <div class="task-header">
+              <h3 class="task-title">${htmlEscape(t.title)}</h3>
+              <span class="task-priority ${t.priority}">${t.priority}</span>
+            </div>
+            ${t.description ? '<p class="task-desc">' + htmlEscape(t.description) + '</p>' : ''}
+            <div class="task-meta">
+              <span class="task-id">${t.id}</span>
+            </div>
+          </article>
+        `).join('');
+      });
+    }
+    function _sortTasks(list) {
+      const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
+      const STATUS_ORDER = { todo: 0, in_progress: 1, done: 2 };
+      return list.slice().sort((a, b) => (STATUS_ORDER[a.status] - STATUS_ORDER[b.status]) || (PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]));
+    }
+    function htmlEscape(str) {
+      return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || 'Request failed (' + res.status + ')');
+      return data;
+    }
+    async function loadTasks() {
+      try {
+        const data = await api('/api/tasks');
+        tasks = _sortTasks(data.tasks);
+        render();
+      } catch (e) { showToast('Failed to load tasks: ' + e.message); }
+    }
+    async function saveTask(formData) {
+      const payload = {
+        title: formData.get('title'),
+        description: formData.get('description') || '',
+        status: formData.get('status'),
+        priority: formData.get('priority')
+      };
+      if (editingId) {
+        await api('/api/tasks/' + editingId, { method: 'PATCH', body: JSON.stringify(payload) });
+        showToast('Task updated');
+      } else {
+        await api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Task created');
+      }
+      closeModal();
+      await loadTasks();
+    }
+    async function deleteTask(id) {
+      if (!confirm('Delete this task?')) return;
+      await api('/api/tasks/' + id, { method: 'DELETE' });
+      showToast('Task deleted');
+      await loadTasks();
+    }
+
+    // Event listeners
+    $('#btn-new-task').addEventListener('click', () => openModal(null));
+    $('#modal-close').addEventListener('click', closeModal);
+    $('#btn-cancel').addEventListener('click', closeModal);
+    $('#modal-overlay').addEventListener('click', closeModal);
+    $('#task-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      await saveTask(formData);
+    });
+    document.addEventListener('click', (e) => {
+      const card = e.target.closest('.task-card');
+      if (card) {
+        const task = tasks.find(t => t.id === card.dataset.id);
+        if (task) openModal(task);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    loadTasks();
+  </script>
+</body>
+</html>

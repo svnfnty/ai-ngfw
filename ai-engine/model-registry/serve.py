@@ -79,7 +79,13 @@ def create_app(
     api_key: str | None = None,
     rate_limit_per_min: int = 120,
 ) -> FastAPI:
-    app = FastAPI(title="AI-NGFW ML Inference Service", version="0.5.0")
+    app = FastAPI(
+        title="AI-NGFW ML Inference Service",
+        version="0.5.0",
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+    )
 
     resolved_artifact = artifact_path or Path(
         os.environ.get("AI_NGFW_MODEL_ARTIFACT", "ai-engine/model-registry/artifacts/isolation-forest-0.1.0.joblib")

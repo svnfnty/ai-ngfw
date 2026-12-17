@@ -31,6 +31,9 @@ VALID_SEVERITIES = frozenset({"low", "medium", "high", "critical"})
 ALLOWED_MITIGATION_ACTIONS = frozenset({"drop", "reject", "rate_limit"})
 ALLOWED_PROTOCOLS = frozenset({"tcp", "udp", "icmp"})
 UNSAFE_COMMAND_RE = re.compile(r"(?i)(nft\s+flush|iptables|rm\s+-rf|;\s*drop\s+table|\$\(|`[^`]+`)")
+PUBLIC_MESSAGE_FORBIDDEN_RE = re.compile(
+    r"(?i)(https?://|www\.|\b(?:police|law enforcement|arrest|prosecuted|tracked your location|identified you|your identity)\b|(?:\d{1,3}\.){3}\d{1,3})"
+)
 
 
 class AnalystValidationError(ValueError):
@@ -65,6 +68,7 @@ class AnalystReport:
     redaction_count: int
     injection_indicators: tuple[dict[str, str], ...] = field(default_factory=tuple)
     evidence_sha256: str = ""
+    public_message: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -78,7 +82,7 @@ class LlmClient(Protocol):
 class OpenAICompatibleLlmClient:
     """External pay-as-you-go HTTP LLM API client (never passes raw unredacted data)."""
 
-    def __init__(self, endpoint: str, api_key: str, model_name: str, timeout_sec: float = 20.0) -> None:
+    def __init__(self, endpoint: str, api_key: str, model_name: str, timeout_sec: float = 120.0) -> None:
         self.endpoint = endpoint
         self.api_key = api_key
         self.model_name = model_name
@@ -96,7 +100,6 @@ class OpenAICompatibleLlmClient:
             json={
                 "model": self.model_name,
                 "temperature": 0.0,
-                "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
@@ -160,6 +163,9 @@ class DeterministicLocalAnalystClient:
         report = {
             "incident_id": incident_id,
             "summary": f"Observed {len(events)} minimized telemetry record(s) involving {sig_desc}.",
+            "public_message": (
+                f"AI analysis reviewed {len(events)} related event record(s). This request was denied; stop automated probing of this host."
+            ),
             "severity": severity,
             "correlated_event_ids": ev_ids,
             "investigative_steps": [
@@ -181,6 +187,23 @@ def _check_safe_text(text: str, field_name: str, max_len: int = 600) -> str:
     if UNSAFE_COMMAND_RE.search(clean):
         raise AnalystValidationError(f"{field_name} contains disallowed command syntax")
     return clean
+
+
+def _safe_public_message(value: Any) -> str | None:
+    """Accept short plain text only; public block-page copy must not expose evidence or claims."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        message = _check_safe_text(value, "public_message", max_len=180)
+    except AnalystValidationError:
+        return None
+    if (
+        any(ord(char) < 32 or ord(char) == 127 for char in message)
+        or any(char in "<>`" for char in message)
+        or PUBLIC_MESSAGE_FORBIDDEN_RE.search(message)
+    ):
+        return None
+    return message
 
 
 def _validate_mitigation(item: Any, valid_event_ids: set[str]) -> MitigationDraft:
@@ -265,7 +288,14 @@ def validate_analyst_output(
         raise AnalystValidationError(f"incident_id mismatch: expected {expected_incident_id!r}, got {incident_id!r}")
 
     summary = _check_safe_text(str(parsed.get("summary", "")), "summary", max_len=800)
+    public_message = _safe_public_message(parsed.get("public_message"))
     severity = str(parsed.get("severity", "")).strip().lower()
+    severity = {
+        "1": "low", "1.0": "low",
+        "2": "medium", "2.0": "medium",
+        "3": "high", "3.0": "high",
+        "4": "critical", "4.0": "critical",
+    }.get(severity, severity)
     if severity not in VALID_SEVERITIES:
         raise AnalystValidationError(f"Invalid severity: {severity!r}")
 
@@ -284,9 +314,29 @@ def validate_analyst_output(
     raw_mits = parsed.get("recommended_mitigations", [])
     if not isinstance(raw_mits, list):
         raise AnalystValidationError("recommended_mitigations must be a list")
-    mitigations = tuple(_validate_mitigation(m, valid_event_ids) for m in raw_mits[:5])
+    valid_mitigations: list[MitigationDraft] = []
+    malformed_mitigation = False
+    for item in raw_mits[:5]:
+        if isinstance(item, str):
+            try:
+                item = json.loads(item)
+            except json.JSONDecodeError:
+                item = None
+        if not isinstance(item, dict):
+            # A malformed optional draft must not erase a usable incident report.
+            # Structured but unsafe drafts still raise below and are rejected.
+            malformed_mitigation = True
+            continue
+        valid_mitigations.append(_validate_mitigation(item, valid_event_ids))
+    mitigations = tuple(valid_mitigations)
 
     limitations = _check_safe_text(str(parsed.get("limitations", "")), "limitations", max_len=400)
+    if malformed_mitigation:
+        limitations = _check_safe_text(
+            limitations + " Malformed policy drafts were discarded; no action was generated.",
+            "limitations",
+            max_len=400,
+        )
 
     return AnalystReport(
         incident_id=incident_id,
@@ -302,6 +352,7 @@ def validate_analyst_output(
         redaction_count=redaction_count,
         injection_indicators=tuple(injection_indicators),
         evidence_sha256=evidence_sha256,
+        public_message=public_message,
     )
 
 

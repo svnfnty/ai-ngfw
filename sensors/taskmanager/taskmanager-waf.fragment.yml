@@ -1,0 +1,63 @@
+# TaskManager App WAF Fragment
+# Protects the TaskManager demo API with the AI-NGFW App WAF.
+#
+# Usage (from repo root):
+#   docker compose -f docker-compose.yml -f sensors/taskmanager/taskmanager-waf.fragment.yml up -d taskmanager taskmanager-waf
+#
+# The TaskManager app runs on internal port 8000 (no host port).
+# The WAF publishes 127.0.0.1:8086.
+
+services:
+  taskmanager:
+    build:
+      context: .
+      dockerfile: sensors/taskmanager/Dockerfile
+    profiles: ["phase8"]
+    container_name: ai-ngfw-taskmanager
+    expose:
+      - "8000"
+    environment:
+      CONTROL_PLANE_URL: http://control-plane-api:8080
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN}
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  taskmanager-waf:
+    build:
+      context: .
+      dockerfile: sensors/api-waf/Dockerfile
+    profiles: ["phase8"]
+    container_name: ai-ngfw-taskmanager-waf
+    depends_on:
+      - taskmanager
+      - llm-analyst
+    environment:
+      UPSTREAM_URL: http://taskmanager:8000
+      CONTROL_PLANE_URL: http://control-plane-api:8080
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN}
+      AI_NGFW_ANALYST_URL: http://llm-analyst:8002
+      AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
+      AI_DEFENSE_SHARED_KEY: ${AI_DEFENSE_SHARED_KEY:-}
+      WAF_ENFORCE: ${WAF_ENFORCE:-true}
+      ML_LIVE_ENABLED: ${ML_LIVE_ENABLED:-true}
+      WAF_TELEMETRY_MODE: ${WAF_TELEMETRY_MODE:-alerts}
+      API_WAF_ANALYZE_TIMEOUT: ${API_WAF_ANALYZE_TIMEOUT:-135}
+      API_WAF_BLOCKED_THRESHOLD: ${API_WAF_BLOCKED_THRESHOLD:-4}
+      API_WAF_BLOCKED_WINDOW: ${API_WAF_BLOCKED_WINDOW:-60}
+      API_WAF_ABUSE_BLOCK_SECONDS: ${API_WAF_ABUSE_BLOCK_SECONDS:-600}
+      API_WAF_DST_IP: 172.28.20.20
+      API_WAF_DST_PORT: 8086
+    ports:
+      - "127.0.0.1:8086:8080"
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/__waf/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

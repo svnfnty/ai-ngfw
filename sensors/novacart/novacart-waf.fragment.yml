@@ -1,0 +1,63 @@
+# NovaCart App WAF Fragment
+# Protects the NovaCart demo store with the AI-NGFW App WAF.
+#
+# Usage (from repo root):
+#   docker compose -f docker-compose.yml -f sensors/novacart/novacart-waf.fragment.yml up -d novacart novacart-waf
+#
+# The NovaCart app runs on internal port 8080 (no host port).
+# The WAF publishes 127.0.0.1:8090 (replaces old waf-sensor host port).
+
+services:
+  novacart:
+    build:
+      context: .
+      dockerfile: sensors/novacart/Dockerfile
+    profiles: ["phase8"]
+    container_name: ai-ngfw-novacart
+    expose:
+      - "8080"
+    environment:
+      CONTROL_PLANE_URL: http://control-plane-api:8080
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN}
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  novacart-waf:
+    build:
+      context: .
+      dockerfile: sensors/api-waf/Dockerfile
+    profiles: ["phase8"]
+    container_name: ai-ngfw-novacart-waf
+    depends_on:
+      - novacart
+      - llm-analyst
+    environment:
+      UPSTREAM_URL: http://novacart:8080
+      CONTROL_PLANE_URL: http://control-plane-api:8080
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN}
+      AI_NGFW_ANALYST_URL: http://llm-analyst:8002
+      AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
+      AI_DEFENSE_SHARED_KEY: ${AI_DEFENSE_SHARED_KEY:-}
+      WAF_ENFORCE: ${WAF_ENFORCE:-true}
+      ML_LIVE_ENABLED: ${ML_LIVE_ENABLED:-true}
+      WAF_TELEMETRY_MODE: ${WAF_TELEMETRY_MODE:-alerts}
+      API_WAF_ANALYZE_TIMEOUT: ${API_WAF_ANALYZE_TIMEOUT:-135}
+      API_WAF_BLOCKED_THRESHOLD: ${API_WAF_BLOCKED_THRESHOLD:-4}
+      API_WAF_BLOCKED_WINDOW: ${API_WAF_BLOCKED_WINDOW:-60}
+      API_WAF_ABUSE_BLOCK_SECONDS: ${API_WAF_ABUSE_BLOCK_SECONDS:-600}
+      API_WAF_DST_IP: 172.28.20.10
+      API_WAF_DST_PORT: 8090
+    ports:
+      - "127.0.0.1:8090:8080"
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/__waf/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
