@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
-  Bot,
   BrainCircuit,
   Download,
   Network,
@@ -30,10 +29,9 @@ const PAGE_DESCRIPTIONS = {
   nodes: "Registered data-plane gateways enforcing signed nftables rulesets and reporting periodic heartbeats.",
   networks: "Protected Subnets: CIDR segments and trust zones (untrusted ingress vs protected application subnets) routed and defended by your gateways.",
   events: "Normalized Suricata, Zeek, and gateway telemetry. Filter with dropdowns and click any row to inspect metadata.",
-  incidents: "Correlated multi-sensor alerts grouped into investigable security incidents. Trigger the constrained LLM analyst from any incident.",
+  incidents: "Correlated alerts grouped for investigation. Open an incident to review its evidence and run AI analysis.",
   intel: "Threat Intelligence: watchlisted IPs, domains, and User-Agents used to enrich network telemetry and prioritize alerts.",
   predictions: "Live ML anomaly scoring: every request inspected by an App WAF is automatically scored by the Isolation Forest engine. Suspicious flows raise advisory alerts (action: alert) for review. Uncalibrated scores intentionally report confidence=null.",
-  analyst: "Constrained LLM security analyst reports. Telemetry is secret-redacted and wrapped in <untrusted_network_evidence> delimiters.",
   models: "HMAC-signed ML model registry tracking SHA-256 verification status and held-out benchmark metrics.",
   policies: "Policies & Approvals: human-in-the-loop change gate. Draft firewall rules, approve & SHA-256 sign, deploy to gateways, or roll back to known-good.",
   audit: "Immutable audit trail recording logins, node registrations, AI calls, and policy lifecycle changes.",
@@ -120,9 +118,7 @@ export default function App() {
   const [searchText, setSearchText] = useState("");
   const [flowPresetKey, setFlowPresetKey] = useState("port_scan");
   const [flowDraft, setFlowDraft] = useState(FLOW_PRESETS.port_scan.payload);
-  const [selectedIncidentKey, setSelectedIncidentKey] = useState("");
   const [drawerItem, setDrawerItem] = useState(null);
-  const [analystResult, setAnalystResult] = useState(null);
   const [analystLoading, setAnalystLoading] = useState(false);
   const [newNodeName, setNewNodeName] = useState("");
   const [newNodeHostname, setNewNodeHostname] = useState("");
@@ -312,9 +308,6 @@ export default function App() {
       const intelRows = applyListResponse("intel", intel);
       const policyRows = applyListResponse("policies", policies);
       const auditRows = applyListResponse("audit", audit);
-      if (!selectedIncidentKey && incidentRows.length > 0) {
-        setSelectedIncidentKey(incidentRows[0].incident_key);
-      }
       overviewCountsRef.current = overview?.counts || null;
       setData({
         overview,
@@ -557,28 +550,24 @@ export default function App() {
     }
   }
 
-  async function handleRunAnalyze(incidentKey, evidenceEvents = null) {
+  async function handleRunAnalyze(incidentKey) {
     if (analystLoading) return;
     if (!incidentKey) {
-      setError("Select an incident or choose recent evidence before starting analysis.");
-      return;
-    }
-    if (evidenceEvents && evidenceEvents.length === 0) {
-      setError("There are no telemetry events available to analyze yet.");
+      setError("Open a security incident before starting analysis.");
       return;
     }
     try {
       setAnalystLoading(true);
       setError("");
-      setAnalystResult(null);
       const res = await apiRequest("/api/v1/ai/analyze", {
         method: "POST",
         token,
-        body: { incident_id: incidentKey, ...(evidenceEvents ? { events: evidenceEvents } : {}) },
+        body: { incident_id: incidentKey },
       });
-      setAnalystResult(res);
-      setDrawerItem(null);
-      setTab("analyst");
+      const report = res.report || res;
+      setDrawerItem((current) => current?.incident_key === incidentKey
+        ? { ...current, llm_report: report }
+        : current);
       await loadAll(token);
     } catch (err) {
       setError(err.message);
@@ -650,12 +639,6 @@ export default function App() {
   const liveScoredTotal = predictionStats.live_total ?? 0;
   const suspiciousLiveTotal = predictionStats.suspicious_live_total ?? 0;
   const latestLiveScore = predictionStats.latest_live_score;
-
-  const activeReport =
-    analystResult?.report ||
-    data.incidents.find((i) => i.incident_key === selectedIncidentKey)?.llm_report ||
-    data.incidents.find((i) => i.llm_report)?.llm_report ||
-    null;
 
   return (
     <div
@@ -1092,11 +1075,11 @@ export default function App() {
               </div>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Incident Key</th><th>Title</th><th>Severity</th><th>Status</th></tr></thead>
+                  <thead><tr><th>Incident Key</th><th>Title</th><th>Severity</th><th>Status</th><th>AI Analysis</th></tr></thead>
                   <tbody>
                     {data.incidents.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="muted">No incidents recorded yet.</td>
+                        <td colSpan={5} className="muted">No incidents recorded yet.</td>
                       </tr>
                     )}
                     {data.incidents.map((inc) => (
@@ -1105,6 +1088,7 @@ export default function App() {
                         <td><strong>{inc.title}</strong></td>
                         <td><span className={`badge ${inc.severity === "high" ? "bad" : "warn"}`}>{inc.severity}</span></td>
                         <td><span className="badge">{inc.status}</span></td>
+                        <td><span className={`badge ${inc.llm_report ? "good" : ""}`}>{inc.llm_report ? "Analyzed" : "Not analyzed"}</span></td>
                       </tr>
                     ))}
                   </tbody>
@@ -1327,76 +1311,6 @@ export default function App() {
                   <button className="btn" type="submit">Score Flow</button>
                 </form>
               </div>
-            </>
-          )}
-
-          {tab === "analyst" && (
-            <>
-              <div className="card">
-                <div className="row">
-                  <div className="field" style={{ flex: 1, minWidth: 220 }}>
-                    <label>Select Incident to Analyze</label>
-                    <select className="select" value={selectedIncidentKey} onChange={(e) => setSelectedIncidentKey(e.target.value)}>
-                      <option value="">{data.incidents.length ? "Select an incident…" : "No incidents — use recent evidence"}</option>
-                      {data.incidents.map((inc) => (
-                        <option key={inc.id} value={inc.incident_key}>{inc.incident_key} — {inc.title}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ alignSelf: "flex-end" }}
-                    disabled={analystLoading || (!selectedIncidentKey && data.events.length === 0)}
-                    onClick={() => selectedIncidentKey
-                      ? handleRunAnalyze(selectedIncidentKey)
-                      : handleRunAnalyze(`inc_recent_${Date.now()}`, data.events.slice(0, 10))}
-                  >
-                    <Bot size={14} /> {analystLoading ? "Analyzing…" : selectedIncidentKey ? "Run Evidence-Grounded Analysis" : "Analyze Recent Evidence"}
-                  </button>
-                </div>
-                {!data.incidents.length && !data.events.length && (
-                  <div className="muted" style={{ marginTop: 12 }}>No telemetry is available yet. Generate or ingest an event, then return here to analyze it.</div>
-                )}
-                {analystLoading && (
-                  <div className="muted" role="status" style={{ marginTop: 12 }}>
-                    Sending minimized evidence to the analyst. The hosted model can take up to two minutes to respond.
-                  </div>
-                )}
-              </div>
-
-              {activeReport ? (
-                <div className="card">
-                  <div className="card-header">
-                    <h3 className="card-title">Structured Incident Report ({activeReport.incident_id})</h3>
-                    <div className="row">
-                      <span className="badge warn">{activeReport.severity}</span>
-                      <span className="badge">{activeReport.model_name}</span>
-                      {activeReport.redaction_count !== undefined && (
-                        <span className="badge good">Redacted Secrets: {activeReport.redaction_count}</span>
-                      )}
-                    </div>
-                  </div>
-                  <p style={{ lineHeight: 1.6, marginTop: 0 }}>{activeReport.summary}</p>
-                  <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>Cited Evidence Event IDs</div>
-                  <div className="row" style={{ marginBottom: 14 }}>
-                    {(activeReport.correlated_event_ids || []).map((eid) => (
-                      <code key={eid} className="badge primary mono">{eid}</code>
-                    ))}
-                  </div>
-                  <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>Suggested Investigative Steps</div>
-                  <ul style={{ marginTop: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6 }}>
-                    {(activeReport.investigative_steps || []).map((step, idx) => (
-                      <li key={idx}>{step}</li>
-                    ))}
-                  </ul>
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    <strong>Limitations:</strong> {activeReport.limitations}
-                  </div>
-                </div>
-              ) : (
-                <div className="card muted">Select an incident above and click "Run Evidence-Grounded Analysis".</div>
-              )}
             </>
           )}
 

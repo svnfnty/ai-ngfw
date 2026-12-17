@@ -63,24 +63,78 @@ export default function EventDrawer({ item, onClose, onAnalyze, analyzing = fals
             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>{item.summary}</p>
             <div style={{ marginTop: 12 }}>
               <button type="button" className="btn" disabled={analyzing} onClick={() => onAnalyze?.(item.incident_key)}>
-                {analyzing ? "Analyzing…" : "Investigate with LLM Analyst"}
+                {analyzing ? "Analyzing incident…" : item.llm_report ? "Run AI analysis again" : "Analyze with AI"}
               </button>
             </div>
+            <p className="muted" style={{ margin: "8px 0 0", fontSize: 11 }}>
+              AI findings are advisory. Review evidence before taking action.
+            </p>
           </div>
         )}
 
-        <div>
-          <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>
-            {isIncident ? "Structured LLM Report" : "Minimized Metadata & Provenance"}
+        {analyzing && isIncident && (
+          <div className="card muted" role="status" style={{ marginBottom: 0 }}>
+            Reviewing redacted incident evidence…
           </div>
-          <pre className="code-box">
-            {JSON.stringify(
-              isIncident ? item.llm_report || { note: "Not analyzed yet." } : { metadata: item.metadata, provenance: item.provenance },
-              null,
-              2
+        )}
+
+        {isIncident && !item.llm_report && !analyzing && (
+          <div className="card muted" style={{ marginBottom: 0 }}>
+            No AI analysis has been run for this incident yet.
+          </div>
+        )}
+
+        {isIncident && item.llm_report && (
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="card-header" style={{ marginBottom: 8 }}>
+              <div className="muted" style={{ fontWeight: 600 }}>AI Analysis</div>
+              <div className="row" style={{ gap: 6 }}>
+                {item.llm_report.severity && <span className="badge warn">{item.llm_report.severity}</span>}
+                {item.llm_report.model_name && <span className="badge">{item.llm_report.model_name}</span>}
+                {item.llm_report.redaction_count !== undefined && (
+                  <span className="badge good">{item.llm_report.redaction_count} secrets redacted</span>
+                )}
+              </div>
+            </div>
+            {item.llm_report.summary && (
+              <p style={{ margin: "0 0 12px", fontSize: 13, lineHeight: 1.55 }}>{item.llm_report.summary}</p>
             )}
-          </pre>
-        </div>
+            {item.llm_report.correlated_event_ids?.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>Evidence events</div>
+                <div className="row" style={{ gap: 6 }}>
+                  {item.llm_report.correlated_event_ids.map((eventId) => (
+                    <code key={eventId} className="badge primary mono">{eventId}</code>
+                  ))}
+                </div>
+              </div>
+            )}
+            {item.llm_report.investigative_steps?.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>Suggested investigation</div>
+                <ol style={{ margin: 0, paddingLeft: 20, fontSize: 12.5, lineHeight: 1.55 }}>
+                  {item.llm_report.investigative_steps.map((step, index) => <li key={index}>{step}</li>)}
+                </ol>
+              </div>
+            )}
+            {item.llm_report.limitations && (
+              <div className="muted" style={{ fontSize: 11.5 }}>
+                <strong>Limitations:</strong> {item.llm_report.limitations}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!isIncident && (
+          <div>
+            <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+              Minimized Metadata &amp; Provenance
+            </div>
+            <pre className="code-box">
+              {JSON.stringify({ metadata: item.metadata, provenance: item.provenance }, null, 2)}
+            </pre>
+          </div>
+        )}
       </div>
     </div>
   );

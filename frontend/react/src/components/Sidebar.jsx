@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Activity,
-  Bot,
   BrainCircuit,
   Check,
   ChevronRight,
@@ -63,7 +62,6 @@ export const NAV_GROUPS = [
         icon: BrainCircuit,
         subItems: [
           { id: "predictions", label: "ML Anomaly Engine", icon: BrainCircuit },
-          { id: "analyst", label: "LLM Incident Analyst", icon: Bot },
           { id: "models", label: "Model Registry", icon: Cpu },
         ],
       },
