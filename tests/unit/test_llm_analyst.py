@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 for sub in (
@@ -86,6 +88,37 @@ class LlmAnalystUnitTests(unittest.TestCase):
         # Cannot reject an already-approved recommendation
         with self.assertRaises(ApprovalError):
             reject_recommendation(approved, "secops-lead", "too late")
+
+    def test_remote_llm_failure_falls_back_to_local_analyst(self) -> None:
+        events = [
+            {
+                "event_id": "evt_http_fallback",
+                "correlation_id": "corr_fallback",
+                "source_sensor": "suricata",
+                "event_type": "alert",
+                "severity": 3,
+                "occurred_at": "2026-12-16T04:00:00+00:00",
+                "src_ip": "172.28.10.10",
+                "dst_ip": "172.28.20.10",
+                "dst_port": 80,
+                "protocol": "tcp",
+                "signature": "AI-NGFW LAB Fallback Probe",
+            }
+        ]
+        env = {
+            "LLM_API_KEY": "test-key",
+            "LLM_ENDPOINT": "https://llm.invalid/v1/chat/completions",
+            "LLM_MODEL": "test-model",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with patch(
+                "analyst.OpenAICompatibleLlmClient.complete",
+                side_effect=RuntimeError("429 Too Many Requests"),
+            ):
+                report = investigate_incident("inc_fallback", events)
+        self.assertEqual(report.model_name, "deterministic-local-analyst-0.6")
+        self.assertTrue(report.public_message)
+        self.assertIn("evt_http_fallback", report.correlated_event_ids)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ AIDRE is integrated across all three planes of AI-NGFW to protect both the super
 
 # Encrypted WAF-to-analyst channel
 
-The inline WAF remains the enforcement authority. For severity 2+ alerts, it can send a minimized event asynchronously to the internal LLM analyst over an AES-256-GCM authenticated-encryption envelope. The analyst returns an encrypted advisory; the WAF records only the report severity/model in its logs and never applies the AI recommendation automatically. A missing key, unavailable analyst, or full advisory queue does not weaken or delay deterministic WAF enforcement.
+The inline WAF remains the enforcement authority. For severity 2+ alerts, it can send a minimized event asynchronously to the internal LLM analyst over an AES-256-GCM authenticated-encryption envelope. The analyst returns an encrypted advisory; the WAF records only the report severity/model in its logs and never applies the AI recommendation automatically. A missing key, unavailable analyst, or full advisory queue does not weaken or delay deterministic WAF enforcement. If the external LLM provider is rate-limited, unreachable, or returns invalid output, the analyst falls back to the evidence-grounded deterministic local client so the denial-page advisory message still works.
 
 Set `AI_DEFENSE_SHARED_KEY` to a fresh 32-byte key encoded as Base64 in the local `.env` file. Generate one with `openssl rand -base64 32`. The same value must be available to the WAF and analyst containers. The channel uses a fresh random nonce per message, binds the protocol version as authenticated data, rejects stale messages, and rejects replayed message IDs within the analyst process. Rotate the key after either endpoint is compromised. Keep this key out of source control and logs.
 

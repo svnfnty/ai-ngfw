@@ -7,7 +7,7 @@ Normalized security evidence
   -> minimize_incident_events (max 25 events, max 320 chars/field)
   -> redact_text / sensitive key stripping (Bearer, API keys, passwords, emails, raw payloads)
   -> detect_injection_indicators + <untrusted_network_evidence> delimiter escaping
-  -> LLM Analyst (external API via httpx or DeterministicLocalAnalystClient)
+  -> LLM Analyst (external API via httpx; on provider outage/rate limit, falls back to DeterministicLocalAnalystClient)
   -> validate_analyst_output (JSON schema, safe text, grounded event_id check, no accept/broad-CIDR)
   -> build_candidate_policy_from_report (Phase 4 PolicyDocument validation -> pending_approval)
   -> approve_recommendation (human operator identity required; AI self-approval rejected)

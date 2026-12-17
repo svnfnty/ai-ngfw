@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import sys
@@ -34,6 +35,7 @@ UNSAFE_COMMAND_RE = re.compile(r"(?i)(nft\s+flush|iptables|rm\s+-rf|;\s*drop\s+t
 PUBLIC_MESSAGE_FORBIDDEN_RE = re.compile(
     r"(?i)(https?://|www\.|\b(?:police|law enforcement|arrest|prosecuted|tracked your location|identified you|your identity)\b|(?:\d{1,3}\.){3}\d{1,3})"
 )
+LOGGER = logging.getLogger(__name__)
 
 
 class AnalystValidationError(ValueError):
@@ -377,27 +379,61 @@ def investigate_incident(
     ).hexdigest()
 
     active_client = client
+    auto_selected_remote = False
     if active_client is None:
         api_key = os.environ.get("LLM_API_KEY", "").strip()
         endpoint = os.environ.get("LLM_ENDPOINT", "").strip()
         model = os.environ.get("LLM_MODEL", "").strip()
         if api_key and endpoint and model:
             active_client = OpenAICompatibleLlmClient(endpoint=endpoint, api_key=api_key, model_name=model)
+            auto_selected_remote = True
         else:
             active_client = DeterministicLocalAnalystClient()
 
-    t0 = time.monotonic()
-    raw_output = active_client.complete(SYSTEM_INSTRUCTIONS, user_prompt)
-    latency_ms = (time.monotonic() - t0) * 1000.0
+    def _run_client(selected: LlmClient) -> tuple[str, float]:
+        started = time.monotonic()
+        output = selected.complete(SYSTEM_INSTRUCTIONS, user_prompt)
+        return output, (time.monotonic() - started) * 1000.0
 
-    return validate_analyst_output(
-        raw_json=raw_output,
-        expected_incident_id=incident_id,
-        valid_event_ids=valid_ids,
-        model_name=active_client.model_name,
-        latency_ms=latency_ms,
-        redaction_count=redaction_count,
-        injection_indicators=indicators,
-        evidence_sha256=evidence_sha256,
-    )
+    try:
+        raw_output, latency_ms = _run_client(active_client)
+    except AnalystValidationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - remote provider outages must not break the advisory path
+        if not auto_selected_remote:
+            raise
+        LOGGER.warning(
+            "Primary LLM analyst unavailable (%s); falling back to deterministic local analyst",
+            type(exc).__name__,
+        )
+        active_client = DeterministicLocalAnalystClient()
+        raw_output, latency_ms = _run_client(active_client)
+
+    try:
+        return validate_analyst_output(
+            raw_json=raw_output,
+            expected_incident_id=incident_id,
+            valid_event_ids=valid_ids,
+            model_name=active_client.model_name,
+            latency_ms=latency_ms,
+            redaction_count=redaction_count,
+            injection_indicators=indicators,
+            evidence_sha256=evidence_sha256,
+        )
+    except AnalystValidationError:
+        if not auto_selected_remote or isinstance(active_client, DeterministicLocalAnalystClient):
+            raise
+        LOGGER.warning("Primary LLM analyst output was rejected; falling back to deterministic local analyst")
+        fallback_client = DeterministicLocalAnalystClient()
+        raw_output, latency_ms = _run_client(fallback_client)
+        return validate_analyst_output(
+            raw_json=raw_output,
+            expected_incident_id=incident_id,
+            valid_event_ids=valid_ids,
+            model_name=fallback_client.model_name,
+            latency_ms=latency_ms,
+            redaction_count=redaction_count,
+            injection_indicators=indicators,
+            evidence_sha256=evidence_sha256,
+        )
 
