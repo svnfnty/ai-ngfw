@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import math
 import re
 import time
 import unicodedata
@@ -16,48 +17,154 @@ from typing import Any
 # Known legitimate paths of the protected demo web application.
 KNOWN_APP_PATHS = frozenset({"/", "/search", "/login", "/health", "/favicon.ico"})
 
-# Active exploitation rules aligned with sensors/coraza/rules/ai-ngfw-waf.conf
+# Active exploitation rules aligned with sensors/coraza/rules/ai-ngfw-waf.conf.
+# Coverage targets common autonomous-scanner/pentest payloads (sqlmap, nuclei,
+# dalfox, command injection, SSTI, XXE, SSRF, NoSQLi, etc.) while keeping the
+# patterns specific enough for normal API traffic.
 ACTIVE_THREAT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "200002",
         "AI-NGFW WAF SQL Injection Indicator",
         re.compile(
-            r"(?i)(?:union\s+(?:all\s+)?select|select\s+.+\s+from|\bor\s+1=1\b|'\s*or\s*'?1'?\s*=\s*'?1|;\s*(?:drop|delete|insert|update)\s+|(?:sleep|benchmark)\s*\(|waitfor\s+delay|information_schema)"
+            r"(?i)(?:union\s+(?:all\s+)?select|select\s+.+\s+from|\bor\s+1\s*=\s*1\b|\band\s+1\s*=\s*1\b|'\s*or\s*'?1'?\s*=\s*'?1|;\s*(?:drop|delete|insert|update)\s+|(?:sleep|benchmark|pg_sleep)\s*\(|waitfor\s+delay|information_schema|\bload_file\s*\(|\binto\s+outfile\b|\bxp_cmdshell\b)"
         ),
     ),
     (
         "200003",
         "AI-NGFW WAF XSS Indicator",
-        re.compile(r"(?i)(?:<script\b|javascript:|on(?:error|load|mouseover)\s*=)"),
+        re.compile(
+            r"(?i)(?:<script\b|javascript:|on(?:error|load|mouseover|focus|click|submit)\s*=|<svg\b[^>]*\bon\w+\s*=|<iframe\b[^>]*\bsrc\s*=<img\b[^>]*\bon\w+\s*=|\bsrcdoc\s*=|data:text/html)"
+        ),
     ),
     (
         "200001",
         "AI-NGFW WAF Path Traversal Attempt",
-        re.compile(r"(?i)(?:\.\./|\.\.\\|/etc/passwd|/etc/shadow)"),
+        re.compile(r"(?i)(?:\.\./|\.\.\\|/etc/passwd|/etc/shadow|%2e%2e(?:%2f|/|%5c))"),
     ),
+    (
+        "200010",
+        "AI-NGFW WAF Command Injection Indicator",
+        re.compile(
+            r"(?i)(?:[;&|]\s*(?:cat|ls|id|whoami|uname|pwd|curl|wget|nc|ncat|bash|sh|python[0-9.]*|perl|php|powershell(?:\.exe)?|cmd(?:\.exe)?)\b|\$\((?:cat|ls|id|whoami|uname|curl|wget|nc|bash|sh)\b|`(?:cat|ls|id|whoami|uname|curl|wget|nc|bash|sh)\b|\b(?:/bin/(?:ba)?sh|cmd\.exe|powershell(?:\.exe)?)\s+(?:-c|-Command)\b)"
+        ),
+    ),
+    (
+        "200011",
+        "AI-NGFW WAF Server-Side Template Injection Indicator",
+        re.compile(
+            r"(?i)(?:\{\{\s*(?:7\s*\*\s*7|config\b|self\b|request\b|[\w.\[\]()]*__(?:class|mro|subclasses|globals|builtins)__)|<%=\s*[\w.()+\-*/ ]|#\{\s*(?:7\s*\*\s*7|[\w.]*__class__)|\$\{\s*(?:7\s*\*\s*7|(?:env|sys|java|script):))"
+        ),
+    ),
+    (
+        "200012",
+        "AI-NGFW WAF SSRF Indicator",
+        re.compile(
+            r"(?i)(?:https?://(?:169\.254\.169\.254|\[?fd00:ec2::254\]?|metadata\.google\.internal|metadata\.azure\.internal)\b|\b(?:gopher|dict|file)://)"
+        ),
+    ),
+    (
+        "200013",
+        "AI-NGFW WAF XXE Indicator",
+        re.compile(
+            r"(?i)(?:<!DOCTYPE[^>]{0,200}\b(?:ENTITY|SYSTEM|PUBLIC)\b|<!ENTITY\s+%?\s*[\w.-]+\s+(?:SYSTEM|PUBLIC)\b)"
+        ),
+    ),
+    (
+        "200014",
+        "AI-NGFW WAF Log4Shell JNDI Injection Indicator",
+        re.compile(r"(?i)\$\{\s*jndi\s*[:/]"),
+    ),
+    (
+        "200016",
+        "AI-NGFW WAF NoSQL Injection Indicator",
+        re.compile(
+            r"(?i)(?:[\"']?\$(?:ne|gt|gte|lt|lte|in|nin|regex|where|exists|type|or|and|not|expr|mod|all|elemMatch|size)\b[\"']?\s*(?::|\]|=)|\$(?:where|function)\s*[:(])"
+        ),
+    ),
+    (
+        "200017",
+        "AI-NGFW WAF Open Redirect Indicator",
+        re.compile(
+            r"(?i)(?:[?&](?:next|url|redirect|redirect_uri|redirect_url|return|returnUrl|return_to|continue|dest|destination|target|r)\s*=\s*(?:https?:)?//)"
+        ),
+    ),
+    (
+        "200018",
+        "AI-NGFW WAF Insecure Deserialization Indicator",
+        re.compile(
+            r"(?i)(?:\bO:\d+:\"[^\"]+\"|rO0AB|aced0005|java\.lang\.(?:Runtime|ProcessBuilder)|<java\s+version=|!!(?:javax|java)\.|__VIEWSTATE|type\s*:\s*['\"]?java\.lang\.)"
+        ),
+    ),
+    (
+        "200019",
+        "AI-NGFW WAF GraphQL Introspection Indicator",
+        re.compile(r"(?i)(?:\b__schema\b|\b__type\s*\(|\bintrospectionQuery\b)"),
+    ),
+)
+
+# CRLF / HTTP header injection is checked against decoded (pre-normalized) text
+# because normalization replaces control characters with spaces.
+HEADER_INJECTION_RE = re.compile(
+    r"(?i)(?:\r|\n)\s*(?:(?:set-cookie|location|content-length|content-type|host|x-forwarded-for|transfer-encoding|connection)\s*:|http/\d\.\d\s+\d{3}\b)"
 )
 
 # Passive recon / scanner user agents aligned with sensors/suricata/rules/local.rules
 SCANNER_UA_RE = re.compile(
-    r"(?i)\b(ai-ngfw-scanner|sqlmap|nikto|gobuster|ffuf|nmap|masscan|nuclei|wpscan|dirbuster|zaproxy|acunetix|burp)\b"
+    r"(?i)\b(ai-ngfw-scanner|sqlmap|nikto|gobuster|ffuf|feroxbuster|dirsearch|wfuzz|dirb|nmap|masscan|nuclei|httpx|katana|dalfox|wpscan|dirbuster|zaproxy|acunetix|burp|whatweb|amass|subfinder|assetfinder|headlesschrome|phantomjs|selenium|webdriver)\b"
 )
 
 # Passive reconnaissance sensitive paths commonly probed by automated scanners
 SENSITIVE_RECON_PATHS: tuple[str, ...] = (
     "/.env",
+    "/.env.",
     "/.git",
+    "/.svn",
+    "/.hg",
+    "/.DS_Store",
+    "/.aws/credentials",
+    "/.docker/config.json",
     "/wp-admin",
     "/wp-login.php",
+    "/wp-content",
+    "/wp-includes",
     "/phpmyadmin",
+    "/phpinfo.php",
+    "/info.php",
     "/actuator",
     "/server-status",
     "/backup.sql",
+    "/backup.zip",
+    "/backup.tar.gz",
+    "/db.sql",
+    "/dump.sql",
     "/config.php",
+    "/config.json",
+    "/docker-compose.yml",
+    "/Dockerfile",
     "/xmlrpc.php",
     "/admin",
+    "/metrics",
+    "/debug",
+    "/console",
+    "/cgi-bin",
+    "/manager/html",
+    "/jenkins",
+    "/solr",
+    "/_profiler",
+    "/vendor/phpunit",
 )
 
-API_DOCUMENTATION_PATHS: tuple[str, ...] = ("/docs", "/redoc", "/openapi.json")
+API_DOCUMENTATION_PATHS: tuple[str, ...] = (
+    "/docs",
+    "/redoc",
+    "/openapi.json",
+    "/openapi.yaml",
+    "/openapi.yml",
+    "/swagger.json",
+    "/swagger-ui",
+    "/api-docs",
+    "/graphiql",
+)
 
 SECRET_KEY_RE = re.compile(r"(?i)(password|passwd|secret|token|authorization|api_key)")
 SECRET_VALUE_RE = re.compile(
@@ -105,13 +212,20 @@ class ReconRateTracker:
         window_seconds: float = 30.0,
         block_seconds: float = 60.0,
         max_sources: int = 8192,
+        *,
+        escalate_factor: float = 1.0,
+        max_block_seconds: float | None = None,
     ) -> None:
         self.threshold = threshold
         self.window_seconds = window_seconds
         self.block_seconds = block_seconds
         self.max_sources = max(128, max_sources)
+        self.escalate_factor = max(1.0, float(escalate_factor))
+        self.max_block_seconds = max(block_seconds, float(max_block_seconds or block_seconds))
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._blocked_until: dict[str, float] = {}
+        self._strikes: dict[str, int] = {}
+        self._last_strike: dict[str, float] = {}
         self._last_seen: OrderedDict[str, float] = OrderedDict()
 
     def _touch(self, src_ip: str, ts: float) -> None:
@@ -121,6 +235,8 @@ class ReconRateTracker:
             expired_ip, _ = self._last_seen.popitem(last=False)
             self._hits.pop(expired_ip, None)
             self._blocked_until.pop(expired_ip, None)
+            self._strikes.pop(expired_ip, None)
+            self._last_strike.pop(expired_ip, None)
 
     def is_blocked(self, src_ip: str, now: float | None = None) -> bool:
         ts = time.monotonic() if now is None else now
@@ -132,6 +248,11 @@ class ReconRateTracker:
             del self._blocked_until[src_ip]
         return False
 
+    def remaining_block_seconds(self, src_ip: str, now: float | None = None) -> int:
+        ts = time.monotonic() if now is None else now
+        remaining = self._blocked_until.get(src_ip, 0.0) - ts
+        return max(0, int(math.ceil(remaining)))
+
     def record_unknown_path(self, src_ip: str, now: float | None = None) -> int:
         ts = time.monotonic() if now is None else now
         self._touch(src_ip, ts)
@@ -142,7 +263,16 @@ class ReconRateTracker:
             bucket.popleft()
         count = len(bucket)
         if count >= self.threshold:
-            self._blocked_until[src_ip] = ts + self.block_seconds
+            # Repeated lockouts within the same tracker lifetime escalate the
+            # cooldown duration up to max_block_seconds.
+            strikes = self._strikes.get(src_ip, 0) + 1
+            self._strikes[src_ip] = strikes
+            self._last_strike[src_ip] = ts
+            duration = min(
+                self.max_block_seconds,
+                self.block_seconds * (self.escalate_factor ** (strikes - 1)),
+            )
+            self._blocked_until[src_ip] = ts + duration
         return count
 
 
@@ -196,6 +326,15 @@ def inspect_http_request(
     for rule_id, sig_name, pattern in ACTIVE_THREAT_RULES:
         if any(pattern.search(payload) for payload in normalized_payloads):
             matched_rules.append({"rule_id": rule_id, "signature": sig_name, "severity": 3, "category": "active_threat"})
+
+    # Check CRLF/header injection before normalization strips control characters.
+    if HEADER_INJECTION_RE.search(_decode_layers(f"{raw_target}\n{body_text}")):
+        matched_rules.append({
+            "rule_id": "200015",
+            "signature": "AI-NGFW WAF HTTP Header Injection Indicator",
+            "severity": 3,
+            "category": "active_threat",
+        })
 
     if user_agent and SCANNER_UA_RE.search(user_agent):
         matched_rules.append({

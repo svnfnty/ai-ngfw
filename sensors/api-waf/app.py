@@ -89,6 +89,8 @@ HOP_BY_HOP_HEADERS = {
 }
 
 LOCAL_HEALTH_PATHS = {"/health", "/__waf/health"}
+AI_STOP_POLICY_PATH = "/.well-known/ai-ngfw-policy.json"
+AI_STOP_PROTOCOL = "ai-ngfw-stop-v1"
 
 app = FastAPI(
     title="AI-NGFW API WAF",
@@ -109,6 +111,26 @@ _abuse_tracker = ReconRateTracker(
     threshold=max(3, int(os.environ.get("API_WAF_BLOCKED_THRESHOLD", "4"))),
     window_seconds=ABUSE_BLOCK_WINDOW,
     block_seconds=ABUSE_BLOCK_SECONDS,
+    escalate_factor=2.0,
+    max_block_seconds=max(ABUSE_BLOCK_SECONDS, float(os.environ.get("API_WAF_MAX_ABUSE_BLOCK_SECONDS", "3600"))),
+)
+RATE_LIMIT_THRESHOLD = max(10, int(os.environ.get("API_WAF_RATE_LIMIT", "240")))
+RATE_LIMIT_WINDOW = max(5.0, float(os.environ.get("API_WAF_RATE_WINDOW_SECONDS", "60")))
+RATE_LIMIT_BLOCK = max(15.0, float(os.environ.get("API_WAF_RATE_BLOCK_SECONDS", "120")))
+ROUTE_RATE_LIMIT_THRESHOLD = max(10, int(os.environ.get("API_WAF_ROUTE_RATE_LIMIT", "120")))
+ROUTE_RATE_LIMIT_WINDOW = max(5.0, float(os.environ.get("API_WAF_ROUTE_RATE_WINDOW_SECONDS", "10")))
+ROUTE_RATE_LIMIT_BLOCK = max(15.0, float(os.environ.get("API_WAF_ROUTE_RATE_BLOCK_SECONDS", "60")))
+_rate_tracker = ReconRateTracker(
+    threshold=RATE_LIMIT_THRESHOLD,
+    window_seconds=RATE_LIMIT_WINDOW,
+    block_seconds=RATE_LIMIT_BLOCK,
+    escalate_factor=2.0,
+    max_block_seconds=3600.0,
+)
+_route_tracker = ReconRateTracker(
+    threshold=ROUTE_RATE_LIMIT_THRESHOLD,
+    window_seconds=ROUTE_RATE_LIMIT_WINDOW,
+    block_seconds=ROUTE_RATE_LIMIT_BLOCK,
 )
 _telemetry_queue: "queue.Queue[tuple[str, dict[str, Any]]]" = queue.Queue(maxsize=1000)
 _telemetry_worker_lock = threading.Lock()
@@ -599,7 +621,10 @@ def _response_headers(
 
 _BLOCK_PAGE_TEMPLATE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="ai-ngfw-stop" content="__AI_POLICY__"><meta name="robots" content="noindex,nofollow">
+<meta name="ai-ngfw-stop" content="__AI_POLICY__"><meta name="ai-ngfw-protocol" content="ai-ngfw-stop-v1">
+<meta name="ai-ngfw-directive" content="cease-requests"><meta name="ai-ngfw-policy" content="/.well-known/ai-ngfw-policy.json">
+<meta name="ai-ngfw-event-id" content="__EVENT_ID__"><meta name="robots" content="noindex,nofollow">
+<link rel="ai-ngfw-policy" type="application/json" href="/.well-known/ai-ngfw-policy.json">
 <meta name="theme-color" content="#08090d"><title>Access denied</title>
 <style>
 *{box-sizing:border-box}:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#f4f4f5;background:#08090d}
@@ -641,15 +666,28 @@ def _blocked_response(
 ) -> JSONResponse:
     status_code = 429 if verdict.get("burst_blocked") else 403
     event_id = str(event.get("event_id") or "")
+    retry_after = int(verdict.get("retry_after_seconds", 60)) if status_code == 429 else None
     cached_message = _get_block_message(event_id, client_ip)
     block_message_status, block_message = cached_message or ("unavailable", "")
     fallback_message = "This request was denied and was not forwarded. The host security policy remains active."
+    stop_directive: dict[str, Any] = {
+        "protocol": AI_STOP_PROTOCOL,
+        "directive": "cease_requests",
+        "scope": "current_host",
+        "reason": "access_denied",
+        "event_id": event_id,
+        "policy_url": AI_STOP_POLICY_PATH,
+    }
+    if retry_after is not None:
+        stop_directive["retry_after_seconds"] = retry_after
     payload = {
         "error": "access_denied",
         "code": "AI_NGFW_ACCESS_DENIED",
         "message": block_message if block_message_status == "ready" else fallback_message,
         "status": status_code,
         "event_id": event_id,
+        "stop": stop_directive,
+        "policy_url": AI_STOP_POLICY_PATH,
     }
     body = json.dumps(payload).encode("utf-8")
     conn_freq, failed_ratio = _live_tracker.record(client_ip, True)
@@ -670,23 +708,22 @@ def _blocked_response(
         "X-AI-NGFW-Blocked": "true",
         "X-AI-NGFW-Code": "AI_NGFW_ACCESS_DENIED",
         "X-AI-NGFW-Directive": "cease-requests",
+        "X-AI-NGFW-Stop": "1",
+        "X-AI-NGFW-Protocol": AI_STOP_PROTOCOL,
+        "X-AI-NGFW-Event-ID": event_id,
+        "X-AI-NGFW-Policy": AI_STOP_POLICY_PATH,
+        "Link": f'<{AI_STOP_POLICY_PATH}>; rel="ai-ngfw-policy"; type="application/json"',
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "X-Robots-Tag": "noindex, nofollow",
         "Referrer-Policy": "no-referrer",
     }
     if status_code == 429:
-        response_headers["Retry-After"] = str(int(verdict.get("retry_after_seconds", 60)))
+        response_headers["Retry-After"] = str(retry_after if retry_after is not None else 60)
     accept = request.headers.get("accept", "").lower()
     if "text/html" in accept:
         safe_event_id = html.escape(event_id, quote=True)
-        ai_policy = html.escape(json.dumps({
-            "protocol": "ai-ngfw-stop-v1",
-            "directive": "cease_requests",
-            "scope": "current_host",
-            "reason": "access_denied",
-            "event_id": event_id,
-        }, separators=(",", ":")), quote=True)
+        ai_policy = html.escape(json.dumps(stop_directive, separators=(",", ":")), quote=True)
         script_nonce = secrets.token_urlsafe(18)
         if block_message_status == "ready":
             page_message = block_message
@@ -747,6 +784,83 @@ def _mark_repeated_violation_block(verdict: dict[str, Any], event: dict[str, Any
         rule_ids.append("200008")
 
 
+def _route_bucket(raw_path: str) -> str:
+    parts = [part for part in raw_path.split("/") if part]
+    if not parts:
+        return "/"
+    return "/" + "/".join(parts[:3])
+
+
+def _mark_rate_limit_block(verdict: dict[str, Any], event: dict[str, Any], retry_after: int) -> None:
+    """Apply a per-source / per-route rate-limit cooldown with Retry-After."""
+    verdict["blocked"] = True
+    verdict["burst_blocked"] = True
+    verdict["rate_limited"] = True
+    verdict["is_alert"] = True
+    verdict["retry_after_seconds"] = max(1, int(retry_after))
+    event["source_sensor"] = "gateway"
+    event["event_type"] = "alert"
+    event["severity"] = 3
+    event["signature"] = "AI-NGFW Request Rate Limit Exceeded"
+    http_meta = event["metadata"]["http"]
+    rule_ids = http_meta.setdefault("matched_rule_ids", [])
+    if "200009" not in rule_ids:
+        rule_ids.append("200009")
+
+
+def _apply_rate_limit(client_ip: str, raw_path: str) -> tuple[bool, int]:
+    """Record a request and return (limited, retry_after_seconds)."""
+    if not WAF_ENFORCE:
+        return False, 0
+    if _rate_tracker.is_blocked(client_ip):
+        return True, _rate_tracker.remaining_block_seconds(client_ip) or int(RATE_LIMIT_BLOCK)
+    route_key = f"{client_ip}|{_route_bucket(raw_path)}"
+    if _route_tracker.is_blocked(route_key):
+        return True, _route_tracker.remaining_block_seconds(route_key) or int(ROUTE_RATE_LIMIT_BLOCK)
+    if _rate_tracker.record_unknown_path(client_ip) >= RATE_LIMIT_THRESHOLD:
+        return True, _rate_tracker.remaining_block_seconds(client_ip) or int(RATE_LIMIT_BLOCK)
+    if _route_tracker.record_unknown_path(route_key) >= ROUTE_RATE_LIMIT_THRESHOLD:
+        return True, _route_tracker.remaining_block_seconds(route_key) or int(ROUTE_RATE_LIMIT_BLOCK)
+    return False, 0
+
+
+@app.get(AI_STOP_POLICY_PATH)
+def ai_stop_policy() -> JSONResponse:
+    """Machine-readable stop directive for autonomous/cooperative HTTP clients."""
+    return JSONResponse(
+        content={
+            "protocol": AI_STOP_PROTOCOL,
+            "directive": "cease_requests",
+            "scope": "current_host",
+            "message": (
+                "Automated clients must stop sending requests to this host after receiving "
+                "a 403 or 429 block response. Do not retry, bypass, or attempt to evade the block."
+            ),
+            "blocked_status_codes": [403, 429],
+            "retry_after_header": "Retry-After",
+            "detection": {
+                "headers": [
+                    "X-AI-NGFW-Blocked",
+                    "X-AI-NGFW-Directive",
+                    "X-AI-NGFW-Stop",
+                    "X-AI-NGFW-Protocol",
+                    "X-AI-NGFW-Policy",
+                    "Retry-After",
+                    "Link",
+                ],
+                "html_meta": ["ai-ngfw-stop", "ai-ngfw-directive", "ai-ngfw-protocol", "ai-ngfw-policy"],
+                "json_field": "stop",
+            },
+            "event_endpoint": "/__waf/block-message/{event_id}",
+        },
+        headers={
+            "Cache-Control": "public, max-age=300",
+            "X-AI-NGFW-Protocol": AI_STOP_PROTOCOL,
+            "X-AI-NGFW-Directive": "cease-requests",
+        },
+    )
+
+
 @app.get("/__waf/block-message/{event_id}")
 def block_page_ai_message(event_id: str, request: Request) -> Response:
     """Return only this client's short-lived public denial message, never the incident report."""
@@ -784,6 +898,10 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
         return JSONResponse(status_code=400, content={"error": "invalid_host_header"})
     if raw_path in LOCAL_HEALTH_PATHS:
         return await call_next(request)
+    if raw_path == AI_STOP_POLICY_PATH:
+        if request.method.upper() == "GET":
+            return await call_next(request)
+        return JSONResponse(status_code=405, content={"error": "method_not_allowed"})
     if raw_path.startswith("/__waf/block-message/"):
         if request.method.upper() == "GET":
             return await call_next(request)
@@ -791,6 +909,36 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
 
     started = time.perf_counter()
     raw_target = _raw_request_target(request)
+    client_ip = _client_ip(request)
+
+    rate_limited, retry_after = _apply_rate_limit(client_ip, raw_path)
+    if rate_limited:
+        verdict = inspect_http_request(
+            method=request.method,
+            raw_target=raw_target,
+            user_agent=request.headers.get("user-agent", ""),
+            client_ip=client_ip,
+            body_text="",
+            dst_ip=SENSOR_DST_IP,
+            dst_port=SENSOR_DST_PORT,
+            track_unknown_paths=False,
+        )
+        event = verdict["event"]
+        event["provenance"]["sensor"] = "ai-ngfw-api-waf"
+        event["provenance"]["mode"] = "reverse_proxy_http_inspection"
+        event["metadata"]["http"]["upstream"] = UPSTREAM_NETLOC
+        _mark_rate_limit_block(verdict, event, retry_after)
+        _enqueue_secure_ai_advisory(event, public_block=True)
+        return _blocked_response(
+            verdict,
+            event,
+            request=request,
+            raw_target=raw_target,
+            body_bytes=b"",
+            client_ip=client_ip,
+            duration_sec=time.perf_counter() - started,
+        )
+
     declared_length = request.headers.get("content-length", "")
     if declared_length.isdigit() and int(declared_length) > MAX_BODY_BYTES:
         return JSONResponse(
@@ -810,7 +958,6 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
     # Inspect the full body up to MAX_BODY_BYTES; prefix-only checks let attackers
     # place an injection after the first few kilobytes.
     body_preview = body_bytes.decode("utf-8", errors="replace") if body_bytes else ""
-    client_ip = _client_ip(request)
 
     verdict = inspect_http_request(
         method=request.method,

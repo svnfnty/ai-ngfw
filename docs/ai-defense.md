@@ -26,5 +26,16 @@ This is a machine-to-machine confidentiality and integrity boundary, not a secre
 
 The API WAF validates `Host` before routing shortcuts, uses the ASGI-routed path for security decisions, fixes the upstream `Host`/`X-Forwarded-Host`, disables its own docs UI, and blocks `/docs`, `/redoc`, and `/openapi.json`. Demo and analyst FastAPI apps also disable their generated docs endpoints. FastAPI/Starlette dependencies are pinned to the patched line.
 
-Repeated high-confidence WAF blocks trigger a per-container cooldown (default: 4 blocked requests in 60 seconds, then 10 minutes). Unknown-route bursts have a separate cooldown. These counters are in-memory and keyed by source IP: they slow a single source but do not stop VPN/IP hopping or coordinate bans across WAF containers. Internet-facing deployments should put the sensors behind a shared edge rate limiter/bot-control service and correlate behavior across IPs; use IP, subnet, and ASN reputation as signals, not as identity.
+Repeated high-confidence WAF blocks trigger a per-container cooldown (default: 4 blocked requests in 60 seconds, then 10 minutes, doubling on repeat lockouts up to 1 hour). Unknown-route bursts have a separate cooldown. The API WAF also enforces a per-source global rate limit (default 240 requests/60 s, 120 s block) and a per-source route-bucket limit (default 120 requests/10 s, 60 s block), returning `429` with `Retry-After`. These counters are in-memory and keyed by source IP: they slow a single source but do not stop VPN/IP hopping or coordinate bans across WAF containers. Internet-facing deployments should put the sensors behind a shared edge rate limiter/bot-control service and correlate behavior across IPs; use IP, subnet, and ASN reputation as signals, not as identity.
+
+## Machine-readable stop metadata
+
+Blocked responses carry deterministic, machine-readable stop hints intended for cooperative autonomous clients and AI agents:
+
+- Headers: `X-AI-NGFW-Blocked: true`, `X-AI-NGFW-Directive: cease-requests`, `X-AI-NGFW-Stop: 1`, `X-AI-NGFW-Protocol: ai-ngfw-stop-v1`, `X-AI-NGFW-Policy`, `X-AI-NGFW-Event-ID`, and `Retry-After` on `429`.
+- HTML block pages: `meta` tags `ai-ngfw-stop`, `ai-ngfw-directive`, `ai-ngfw-protocol`, `ai-ngfw-policy`, and `ai-ngfw-event-id`, plus a `<link rel="ai-ngfw-policy">`.
+- JSON block responses include a `stop` object (`protocol`, `directive`, `scope`, `reason`, `event_id`, `policy_url`, and `retry_after_seconds` on `429`).
+- Policy document: `GET /.well-known/ai-ngfw-policy.json` describes the protocol, headers, and fields.
+
+These hints improve observability and cooperation, but they are not an enforcement mechanism: a hostile client can ignore them. WAF blocking, rate limits, cooldowns, origin cloaking, and upstream hardening remain the actual controls.
 
