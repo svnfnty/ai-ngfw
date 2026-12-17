@@ -141,6 +141,9 @@ _ai_advisory_worker_started = False
 _block_message_lock = threading.Lock()
 _block_message_cache: OrderedDict[str, tuple[str, str, str, float]] = OrderedDict()
 _block_message_cache_ttl = max(30.0, float(os.environ.get("AI_NGFW_BLOCK_MESSAGE_TTL", "120")))
+_last_advisory_message_ttl = max(300.0, float(os.environ.get("AI_NGFW_LAST_ADVISORY_TTL", "900")))
+_last_advisory_by_source: OrderedDict[str, tuple[str, float]] = OrderedDict()
+_last_advisory_global: tuple[str, float] = ("", 0.0)
 _advisory_rate_lock = threading.Lock()
 _advisory_last_by_source: OrderedDict[str, float] = OrderedDict()
 _advisory_global_times: deque[float] = deque()
@@ -319,6 +322,45 @@ def _complete_block_message(event_id: str, source_ip: str, *, status: str, messa
         _block_message_cache.move_to_end(event_id)
 
 
+def _remember_advisory_message(source_ip: str, message: str) -> None:
+    global _last_advisory_global
+    cleaned = message.strip()[:180]
+    if not cleaned:
+        return
+    expires = time.monotonic() + _last_advisory_message_ttl
+    with _block_message_lock:
+        if source_ip:
+            _last_advisory_by_source[source_ip] = (cleaned, expires)
+            _last_advisory_by_source.move_to_end(source_ip)
+            while len(_last_advisory_by_source) > 4096:
+                _last_advisory_by_source.popitem(last=False)
+        _last_advisory_global = (cleaned, expires)
+
+
+def _recall_advisory_message(source_ip: str) -> str:
+    global _last_advisory_global
+    now = time.monotonic()
+    with _block_message_lock:
+        if source_ip:
+            record = _last_advisory_by_source.get(source_ip)
+            if record is not None:
+                if record[1] > now:
+                    return record[0]
+                del _last_advisory_by_source[source_ip]
+        message, expires = _last_advisory_global
+        if expires > now:
+            return message
+    return ""
+
+
+def _store_block_fallback_message(event_id: str, source_ip: str) -> None:
+    cached = _recall_advisory_message(source_ip)
+    if cached:
+        _store_block_message(event_id, source_ip, status="ready", message=cached)
+    else:
+        _store_block_message(event_id, source_ip, status="unavailable")
+
+
 def _reserve_advisory_slot(source_ip: str) -> bool:
     """Bound outbound LLM work so bursts of blocked traffic cannot create unbounded calls."""
     now = time.monotonic()
@@ -366,17 +408,19 @@ def _secure_ai_advisory_worker() -> None:
                 raise SecureMessageError("AI analyst response did not match the request")
             report = advisory.get("report") or {}
             public_message = report.get("public_message")
+            source_ip = str(event.get("src_ip") or "")
             if isinstance(public_message, str) and public_message.strip():
+                _remember_advisory_message(source_ip, public_message)
                 _complete_block_message(
                     str(event.get("event_id") or ""),
-                    str(event.get("src_ip") or ""),
+                    source_ip,
                     status="ready",
                     message=public_message.strip(),
                 )
             else:
                 _complete_block_message(
                     str(event.get("event_id") or ""),
-                    str(event.get("src_ip") or ""),
+                    source_ip,
                     status="unavailable",
                 )
             # AI output is observable for investigation only; it never changes the WAF verdict.
@@ -388,10 +432,13 @@ def _secure_ai_advisory_worker() -> None:
                 advisory.get("enforcement", "unknown"),
             )
         except Exception as exc:  # noqa: BLE001 - advisory channel must not affect inline enforcement
+            source_ip = str(event.get("src_ip") or "")
+            cached = _recall_advisory_message(source_ip)
             _complete_block_message(
                 str(event.get("event_id") or ""),
-                str(event.get("src_ip") or ""),
-                status="unavailable",
+                source_ip,
+                status="ready" if cached else "unavailable",
+                message=cached,
             )
             LOGGER.warning("AI advisory unavailable; deterministic WAF remains active (%s)", type(exc).__name__)
         finally:
@@ -412,8 +459,8 @@ def _enqueue_secure_ai_advisory(event: dict[str, Any], *, public_block: bool = F
     if not eligible:
         return
     if source_ip and not _reserve_advisory_slot(source_ip):
-        if public_block:
-            _store_block_message(event_id, source_ip, status="unavailable")
+        if public_block and event_id and source_ip:
+            _store_block_fallback_message(event_id, source_ip)
         return
     global _ai_advisory_worker_started
     if not _ai_advisory_worker_started:
@@ -428,8 +475,8 @@ def _enqueue_secure_ai_advisory(event: dict[str, Any], *, public_block: bool = F
     try:
         _ai_advisory_queue.put_nowait(event)
     except queue.Full:
-        if public_block:
-            _store_block_message(event_id, source_ip, status="unavailable")
+        if public_block and event_id and source_ip:
+            _store_block_fallback_message(event_id, source_ip)
         LOGGER.warning("AI advisory queue full; deterministic WAF remains active")
 
 
@@ -647,7 +694,7 @@ h1{max-width:480px;margin:0;font-size:clamp(34px,8vw,54px);line-height:.99;lette
 <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>Threat response / active</span><span class="eyebrow-right">Perimeter enforcement</span></div>
 <div class="status"><span class="pulse" aria-hidden="true"></span>__STATUS_CODE__ · Access denied</div>
 <h1 id="block-title">Request<br>terminated.</h1>
-<section class="message-panel" aria-live="polite" aria-atomic="true"><div class="message-head"><span>AI defense message</span><span class="message-state" id="message-state">__AI_STATE__</span></div><p class="message-text" id="ai-message">__AI_MESSAGE__</p><div class="meter" aria-hidden="true"></div></section>
+<section class="message-panel" aria-live="polite" aria-atomic="true"><div class="message-head"><span>AI defense message</span><span class="message-state" id="message-state">__AI_STATE_LABEL__</span></div><p class="message-text" id="ai-message">__AI_MESSAGE__</p><div class="meter" aria-hidden="true"></div></section>
 <div class="meta"><div class="meta-item"><div class="meta-label">Decision</div><div class="meta-value">AI_NGFW_ACCESS_DENIED</div></div><div class="meta-item"><div class="meta-label">Event reference</div><div class="meta-value">__EVENT_ID__</div></div></div>
 </div></section></main><script nonce="__SCRIPT_NONCE__">
 (()=>{const root=document.getElementById("block-page"),message=document.getElementById("ai-message"),state=document.getElementById("message-state");const fallback="This request was denied and was not forwarded. The host security policy remains active.";if(root.dataset.aiState!=="pending")return;const deadline=Date.now()+90000;const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));async function poll(){while(Date.now()<deadline){try{const response=await fetch("/__waf/block-message/"+encodeURIComponent(root.dataset.eventId),{cache:"no-store",credentials:"same-origin"});if(response.status===404)break;if(!response.ok)throw new Error("pending");const result=await response.json();if(result.status==="ready"&&typeof result.message==="string"){message.textContent=result.message;state.textContent="Response received";return}if(result.status==="unavailable")break}catch(_error){}await pause(1200)}message.textContent=fallback;state.textContent="Enforcement active"}poll()})();
@@ -731,6 +778,11 @@ def _blocked_response(
             page_message = "The AI defense is analyzing this event and preparing its response."
         else:
             page_message = fallback_message
+        state_label = {
+            "ready": "Response received",
+            "pending": "Analyzing",
+            "unavailable": "Enforcement active",
+        }.get(block_message_status, "Enforcement active")
         page = _BLOCK_PAGE_TEMPLATE
         for token, value in {
             "__SCRIPT_NONCE__": script_nonce,
@@ -738,6 +790,7 @@ def _blocked_response(
             "__AI_POLICY__": ai_policy,
             "__STATUS_CODE__": str(status_code),
             "__AI_STATE__": block_message_status,
+            "__AI_STATE_LABEL__": state_label,
             "__AI_MESSAGE__": html.escape(page_message),
         }.items():
             page = page.replace(token, value)
