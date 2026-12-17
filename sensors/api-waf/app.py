@@ -600,31 +600,48 @@ def _response_headers(
 _BLOCK_PAGE_TEMPLATE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="ai-ngfw-stop" content="__AI_POLICY__"><meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#08090d"><title>Access denied</title>
+<meta name="color-scheme" content="light dark"><meta name="theme-color" content="#ffffff"><title>Access denied · AI-NGFW</title>
 <style>
-*{box-sizing:border-box}:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#f4f4f5;background:#08090d}
-body{margin:0;min-height:100vh;display:grid;place-items:center;overflow-x:hidden;padding:24px;background:radial-gradient(ellipse at 50% 0%,rgba(127,29,29,.25),transparent 46%),linear-gradient(135deg,#08090d,#0c0c11 55%,#09090d);font-size:15px;line-height:1.55}
-body:before{position:fixed;inset:0;content:"";pointer-events:none;opacity:.13;background-image:linear-gradient(rgba(248,113,113,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(248,113,113,.08) 1px,transparent 1px);background-size:42px 42px;mask-image:linear-gradient(to bottom,black,transparent 90%);animation:grid-drift 18s linear infinite}
-.shell{width:min(620px,100%);position:relative}.card{position:relative;isolation:isolate;overflow:hidden;border:1px solid rgba(248,113,113,.25);border-radius:12px;background:linear-gradient(145deg,rgba(20,17,21,.97),rgba(12,13,18,.98));box-shadow:0 32px 100px rgba(0,0,0,.66),0 0 70px rgba(153,27,27,.12)}
-.card:before{position:absolute;z-index:-1;inset:0 0 auto;height:2px;content:"";background:linear-gradient(90deg,transparent,#ef4444 22%,#fca5a5 50%,#ef4444 78%,transparent);box-shadow:0 0 22px rgba(239,68,68,.58)}
-.scanline{position:absolute;z-index:0;top:-35%;left:0;width:100%;height:24%;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(248,113,113,.055),rgba(248,113,113,.12),transparent);animation:scan 5.8s ease-in-out infinite}
-.content{position:relative;padding:clamp(24px,6vw,42px)}.eyebrow{display:flex;align-items:center;gap:10px;margin-bottom:28px;color:#fca5a5;font:700 10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.17em;text-transform:uppercase}
-.pulse{position:relative;width:9px;height:9px;border-radius:50%;background:#fb4b4b;box-shadow:0 0 12px rgba(248,113,113,.85);animation:pulse 1.6s ease-out infinite}.pulse:after{position:absolute;inset:-5px;border:1px solid rgba(248,113,113,.5);border-radius:50%;content:"";animation:ring 1.6s ease-out infinite}
-.eyebrow-right{margin-left:auto;color:#71717a;letter-spacing:.12em}.status{display:inline-flex;align-items:center;gap:8px;margin-bottom:17px;padding:6px 9px;border:1px solid rgba(248,113,113,.25);background:rgba(127,29,29,.18);color:#fda4af;font:700 10px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase}
-h1{max-width:480px;margin:0;font-size:clamp(34px,8vw,54px);line-height:.99;letter-spacing:-.06em;text-transform:uppercase;text-shadow:0 0 28px rgba(239,68,68,.15)}
-.message-panel{position:relative;margin-top:30px;padding:16px 17px 18px;border:1px solid rgba(248,113,113,.22);background:linear-gradient(115deg,rgba(69,10,10,.28),rgba(22,17,21,.84));overflow:hidden}.message-panel:after{position:absolute;top:0;bottom:0;left:0;width:2px;content:"";background:#ef4444;box-shadow:0 0 14px rgba(239,68,68,.7)}
-.message-head{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#fb7185;font:700 10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase}.message-state{color:#71717a;letter-spacing:.1em}.message-text{min-height:48px;margin:11px 0 0;color:#f4f4f5;font-size:14px;line-height:1.65}.meter{height:2px;margin-top:16px;background:rgba(255,255,255,.08);overflow:hidden}.meter:after{display:block;width:32%;height:100%;content:"";background:#ef4444;box-shadow:0 0 12px #ef4444;animation:meter 2.4s ease-in-out infinite}
-.meta{display:grid;grid-template-columns:1fr auto;gap:16px;margin-top:25px;padding-top:17px;border-top:1px solid rgba(255,255,255,.09)}.meta-label{color:#71717a;font:700 9px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.13em;text-transform:uppercase}.meta-value{margin-top:5px;color:#d4d4d8;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}.meta-item:last-child{text-align:right}
-@keyframes scan{0%{transform:translateY(-20%);opacity:0}14%{opacity:.8}70%{opacity:.65}100%{transform:translateY(570%);opacity:0}}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}@keyframes ring{0%{transform:scale(.55);opacity:.75}100%{transform:scale(1.9);opacity:0}}@keyframes meter{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}@keyframes grid-drift{to{background-position:42px 42px}}
-@media(max-width:460px){body{padding:14px}.content{padding:24px 20px}.meta{grid-template-columns:1fr}.meta-item:last-child{text-align:left}.eyebrow-right{display:none}}
+*{box-sizing:border-box}
+:root{color-scheme:light;--background:#ffffff;--foreground:#09090b;--card:#ffffff;--muted:#f4f4f5;--muted-foreground:#71717a;--border:#e4e4e7;--primary:#18181b;--primary-foreground:#fafafa;--destructive:#dc2626;--destructive-soft:rgba(220,38,38,.12);--destructive-border:rgba(220,38,38,.35);--radius:.625rem;--shadow-md:0 8px 24px rgba(0,0,0,.08);--font-sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--background:#0a0a0d;--foreground:#fafafa;--card:#121217;--muted:#1e1e26;--muted-foreground:#a1a1aa;--border:rgba(255,255,255,.1);--primary:#e4e4e7;--primary-foreground:#121217;--destructive:#ef4444;--destructive-soft:rgba(239,68,68,.16);--destructive-border:rgba(239,68,68,.35);--shadow-md:0 16px 40px rgba(0,0,0,.45)}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.shell{width:min(480px,100%);display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:26px;box-shadow:var(--shadow-md)}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.brand-badge{width:32px;height:32px;border-radius:calc(var(--radius)*.85);background:var(--primary);color:var(--primary-foreground);display:grid;place-items:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;line-height:1.3}
+.brand-sub{font-size:12px;color:var(--muted-foreground);line-height:1.3}
+.badge-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--border);background:var(--muted);color:var(--muted-foreground)}
+.badge.bad{background:var(--destructive-soft);color:var(--destructive);border-color:var(--destructive-border)}
+.badge .dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.lead{margin:6px 0 0;font-size:13px;color:var(--muted-foreground)}
+.message-panel{margin-top:20px;padding:14px 16px;border:1px solid var(--border);border-radius:calc(var(--radius)*.8);background:var(--muted)}
+.message-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.message-label{font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted-foreground)}
+.message-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;text-transform:capitalize;color:var(--muted-foreground)}
+.message-state:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.8}
+.message-text{margin:8px 0 0;min-height:40px;font-size:13.5px;line-height:1.6;color:var(--foreground)}
+.meter{height:3px;margin-top:14px;border-radius:999px;background:var(--border);overflow:hidden}
+.meter:after{display:block;width:30%;height:100%;border-radius:999px;background:var(--destructive);content:"";animation:meter 1.8s ease-in-out infinite}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.meta-item{min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:calc(var(--radius)*.7);background:var(--background)}
+.meta-label{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted-foreground)}
+.meta-value{margin-top:3px;font-family:var(--font-mono);font-size:11.5px;color:var(--foreground);overflow-wrap:anywhere}
+.foot{text-align:center;font-size:11.5px;color:var(--muted-foreground)}
+@keyframes meter{0%{transform:translateX(-110%)}100%{transform:translateX(340%)}}
+@media(max-width:440px){body{padding:14px}.card{padding:20px}.meta{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
-</style></head><body><main class="shell"><section class="card" id="block-page" aria-labelledby="block-title" data-event-id="__EVENT_ID__" data-ai-state="__AI_STATE__"><div class="scanline" aria-hidden="true"></div><div class="content">
-<div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>Threat response / active</span><span class="eyebrow-right">Perimeter enforcement</span></div>
-<div class="status"><span class="pulse" aria-hidden="true"></span>__STATUS_CODE__ · Access denied</div>
-<h1 id="block-title">Request<br>terminated.</h1>
-<section class="message-panel" aria-live="polite" aria-atomic="true"><div class="message-head"><span>AI defense message</span><span class="message-state" id="message-state">__AI_STATE__</span></div><p class="message-text" id="ai-message">__AI_MESSAGE__</p><div class="meter" aria-hidden="true"></div></section>
+</style></head><body><main class="shell"><section class="card" id="block-page" aria-labelledby="block-title" data-event-id="__EVENT_ID__" data-ai-state="__AI_STATE__">
+<div class="brand"><div class="brand-badge"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg></div><div><div class="brand-name">AI-NGFW</div><div class="brand-sub">Host security enforcement</div></div></div>
+<div class="badge-row"><span class="badge bad"><span class="dot" aria-hidden="true"></span>__STATUS_CODE__ · Access denied</span></div>
+<h1 id="block-title">Request blocked</h1>
+<p class="lead">This request was denied by the host security policy and was not forwarded.</p>
+<section class="message-panel" aria-live="polite" aria-atomic="true"><div class="message-head"><span class="message-label">AI defense message</span><span class="message-state" id="message-state">__AI_STATE__</span></div><p class="message-text" id="ai-message">__AI_MESSAGE__</p><div class="meter" aria-hidden="true"></div></section>
 <div class="meta"><div class="meta-item"><div class="meta-label">Decision</div><div class="meta-value">AI_NGFW_ACCESS_DENIED</div></div><div class="meta-item"><div class="meta-label">Event reference</div><div class="meta-value">__EVENT_ID__</div></div></div>
-</div></section></main><script nonce="__SCRIPT_NONCE__">
+</section><div class="foot">Protected by AI-NGFW</div></main><script nonce="__SCRIPT_NONCE__">
 (()=>{const root=document.getElementById("block-page"),message=document.getElementById("ai-message"),state=document.getElementById("message-state");const fallback="This request was denied and was not forwarded. The host security policy remains active.";if(root.dataset.aiState!=="pending")return;const deadline=Date.now()+90000;const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));async function poll(){while(Date.now()<deadline){try{const response=await fetch("/__waf/block-message/"+encodeURIComponent(root.dataset.eventId),{cache:"no-store",credentials:"same-origin"});if(response.status===404)break;if(!response.ok)throw new Error("pending");const result=await response.json();if(result.status==="ready"&&typeof result.message==="string"){message.textContent=result.message;state.textContent="Response received";return}if(result.status==="unavailable")break}catch(_error){}await pause(1200)}message.textContent=fallback;state.textContent="Enforcement active"}poll()})();
 </script></body></html>"""
 
