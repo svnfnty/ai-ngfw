@@ -136,6 +136,8 @@ services:
     mem_limit: 256m
 
   ml-inference:
+    # Shared AI-engine image; llm-analyst runs from the same build.
+    image: ai-ngfw-ai-engine:latest
     build:
       context: .
       dockerfile: ai-engine/Dockerfile
@@ -156,6 +158,8 @@ services:
     mem_limit: 768m
 
   llm-analyst:
+    # Reuses the shared AI-engine image built by ml-inference.
+    image: ai-ngfw-ai-engine:latest
     build:
       context: .
       dockerfile: ai-engine/Dockerfile
@@ -204,6 +208,8 @@ services:
     mem_limit: 384m
 
   api-waf:
+    # Shared WAF image; demo app WAFs reuse the same build.
+    image: ai-ngfw-api-waf:latest
     build:
       context: .
       dockerfile: sensors/api-waf/Dockerfile

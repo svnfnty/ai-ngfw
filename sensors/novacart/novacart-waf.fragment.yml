@@ -28,6 +28,8 @@ services:
       start_period: 5s
 
   novacart-waf:
+    # Reuses the shared WAF image built from sensors/api-waf/Dockerfile.
+    image: ai-ngfw-api-waf:latest
     build:
       context: .
       dockerfile: sensors/api-waf/Dockerfile
