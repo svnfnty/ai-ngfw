@@ -10,12 +10,15 @@ import os
 import re
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Protocol
 
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+_AI_DEFENSE_ROOT = str(_REPO_ROOT / "ai-defense")
+if _AI_DEFENSE_ROOT not in sys.path:
+    sys.path.insert(0, _AI_DEFENSE_ROOT)
 _PROMPT_DEFENSE_DIR = str(_REPO_ROOT / "ai-defense" / "prompt-injection-defense")
 if _PROMPT_DEFENSE_DIR not in sys.path:
     sys.path.insert(0, _PROMPT_DEFENSE_DIR)
@@ -27,6 +30,10 @@ from guard import (  # noqa: E402
     detect_injection_indicators,
 )
 from redaction import minimize_incident_events  # noqa: E402
+from secure_messaging.public_messages import (  # noqa: E402
+    public_denial_message,
+    public_message_matches_attack_context,
+)
 
 VALID_SEVERITIES = frozenset({"low", "medium", "high", "critical"})
 ALLOWED_MITIGATION_ACTIONS = frozenset({"drop", "reject", "rate_limit"})
@@ -165,9 +172,7 @@ class DeterministicLocalAnalystClient:
         report = {
             "incident_id": incident_id,
             "summary": f"Observed {len(events)} minimized telemetry record(s) involving {sig_desc}.",
-            "public_message": (
-                f"AI analysis reviewed {len(events)} related event record(s). This request was denied; stop automated probing of this host."
-            ),
+            "public_message": public_denial_message(events),
             "severity": severity,
             "correlated_event_ids": ev_ids,
             "investigative_steps": [
@@ -358,6 +363,18 @@ def validate_analyst_output(
     )
 
 
+def _with_context_public_message(report: AnalystReport, minimized_events: list[dict[str, Any]]) -> AnalystReport:
+    """Keep validated LLM denial copy only if it names the attack category and says it is recorded.
+
+    When the model omits the message, returns unsafe text, or stays generic
+    despite a recognized rule category, fall back to deterministic copy that
+    still explains the threat and the security recording.
+    """
+    if report.public_message and public_message_matches_attack_context(report.public_message, minimized_events):
+        return report
+    return replace(report, public_message=public_denial_message(minimized_events))
+
+
 def investigate_incident(
     incident_id: str,
     raw_events: list[dict[str, Any]],
@@ -410,7 +427,7 @@ def investigate_incident(
         raw_output, latency_ms = _run_client(active_client)
 
     try:
-        return validate_analyst_output(
+        report = validate_analyst_output(
             raw_json=raw_output,
             expected_incident_id=incident_id,
             valid_event_ids=valid_ids,
@@ -420,13 +437,14 @@ def investigate_incident(
             injection_indicators=indicators,
             evidence_sha256=evidence_sha256,
         )
+        return _with_context_public_message(report, minimized)
     except AnalystValidationError:
         if not auto_selected_remote or isinstance(active_client, DeterministicLocalAnalystClient):
             raise
         LOGGER.warning("Primary LLM analyst output was rejected; falling back to deterministic local analyst")
         fallback_client = DeterministicLocalAnalystClient()
         raw_output, latency_ms = _run_client(fallback_client)
-        return validate_analyst_output(
+        report = validate_analyst_output(
             raw_json=raw_output,
             expected_incident_id=incident_id,
             valid_event_ids=valid_ids,
@@ -436,4 +454,5 @@ def investigate_incident(
             injection_indicators=indicators,
             evidence_sha256=evidence_sha256,
         )
+        return _with_context_public_message(report, minimized)
 

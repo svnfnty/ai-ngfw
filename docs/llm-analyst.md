@@ -9,6 +9,7 @@ Normalized security evidence
   -> detect_injection_indicators + <untrusted_network_evidence> delimiter escaping
   -> LLM Analyst (external API via httpx; on provider outage/rate limit, falls back to DeterministicLocalAnalystClient)
   -> validate_analyst_output (JSON schema, safe text, grounded event_id check, no accept/broad-CIDR)
+  -> public_message relevance check against detected rule category (falls back to deterministic category copy)
   -> build_candidate_policy_from_report (Phase 4 PolicyDocument validation -> pending_approval)
   -> approve_recommendation (human operator identity required; AI self-approval rejected)
 ```

@@ -35,6 +35,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from inspector import LiveFlowTracker, ReconRateTracker, inspect_http_request
 from secure_messaging.protocol import SecureMessageError, open_message, seal_message
+from secure_messaging.public_messages import public_denial_message
 
 UPSTREAM_URL = os.environ.get("UPSTREAM_URL", "http://control-plane-api:8080").rstrip("/")
 CONTROL_PLANE_URL = os.environ.get("CONTROL_PLANE_URL", UPSTREAM_URL).rstrip("/")
@@ -141,9 +142,6 @@ _ai_advisory_worker_started = False
 _block_message_lock = threading.Lock()
 _block_message_cache: OrderedDict[str, tuple[str, str, str, float]] = OrderedDict()
 _block_message_cache_ttl = max(30.0, float(os.environ.get("AI_NGFW_BLOCK_MESSAGE_TTL", "120")))
-_last_advisory_message_ttl = max(300.0, float(os.environ.get("AI_NGFW_LAST_ADVISORY_TTL", "900")))
-_last_advisory_by_source: OrderedDict[str, tuple[str, float]] = OrderedDict()
-_last_advisory_global: tuple[str, float] = ("", 0.0)
 _advisory_rate_lock = threading.Lock()
 _advisory_last_by_source: OrderedDict[str, float] = OrderedDict()
 _advisory_global_times: deque[float] = deque()
@@ -322,45 +320,6 @@ def _complete_block_message(event_id: str, source_ip: str, *, status: str, messa
         _block_message_cache.move_to_end(event_id)
 
 
-def _remember_advisory_message(source_ip: str, message: str) -> None:
-    global _last_advisory_global
-    cleaned = message.strip()[:180]
-    if not cleaned:
-        return
-    expires = time.monotonic() + _last_advisory_message_ttl
-    with _block_message_lock:
-        if source_ip:
-            _last_advisory_by_source[source_ip] = (cleaned, expires)
-            _last_advisory_by_source.move_to_end(source_ip)
-            while len(_last_advisory_by_source) > 4096:
-                _last_advisory_by_source.popitem(last=False)
-        _last_advisory_global = (cleaned, expires)
-
-
-def _recall_advisory_message(source_ip: str) -> str:
-    global _last_advisory_global
-    now = time.monotonic()
-    with _block_message_lock:
-        if source_ip:
-            record = _last_advisory_by_source.get(source_ip)
-            if record is not None:
-                if record[1] > now:
-                    return record[0]
-                del _last_advisory_by_source[source_ip]
-        message, expires = _last_advisory_global
-        if expires > now:
-            return message
-    return ""
-
-
-def _store_block_fallback_message(event_id: str, source_ip: str) -> None:
-    cached = _recall_advisory_message(source_ip)
-    if cached:
-        _store_block_message(event_id, source_ip, status="ready", message=cached)
-    else:
-        _store_block_message(event_id, source_ip, status="unavailable")
-
-
 def _reserve_advisory_slot(source_ip: str) -> bool:
     """Bound outbound LLM work so bursts of blocked traffic cannot create unbounded calls."""
     now = time.monotonic()
@@ -408,21 +367,14 @@ def _secure_ai_advisory_worker() -> None:
                 raise SecureMessageError("AI analyst response did not match the request")
             report = advisory.get("report") or {}
             public_message = report.get("public_message")
-            source_ip = str(event.get("src_ip") or "")
-            if isinstance(public_message, str) and public_message.strip():
-                _remember_advisory_message(source_ip, public_message)
-                _complete_block_message(
-                    str(event.get("event_id") or ""),
-                    source_ip,
-                    status="ready",
-                    message=public_message.strip(),
-                )
-            else:
-                _complete_block_message(
-                    str(event.get("event_id") or ""),
-                    source_ip,
-                    status="unavailable",
-                )
+            if not isinstance(public_message, str) or not public_message.strip():
+                public_message = public_denial_message([event])
+            _complete_block_message(
+                str(event.get("event_id") or ""),
+                str(event.get("src_ip") or ""),
+                status="ready",
+                message=public_message.strip(),
+            )
             # AI output is observable for investigation only; it never changes the WAF verdict.
             LOGGER.info(
                 "AI advisory received incident=%s severity=%s model=%s enforcement=%s",
@@ -432,13 +384,11 @@ def _secure_ai_advisory_worker() -> None:
                 advisory.get("enforcement", "unknown"),
             )
         except Exception as exc:  # noqa: BLE001 - advisory channel must not affect inline enforcement
-            source_ip = str(event.get("src_ip") or "")
-            cached = _recall_advisory_message(source_ip)
             _complete_block_message(
                 str(event.get("event_id") or ""),
-                source_ip,
-                status="ready" if cached else "unavailable",
-                message=cached,
+                str(event.get("src_ip") or ""),
+                status="ready",
+                message=public_denial_message([event]),
             )
             LOGGER.warning("AI advisory unavailable; deterministic WAF remains active (%s)", type(exc).__name__)
         finally:
@@ -451,16 +401,25 @@ def _enqueue_secure_ai_advisory(event: dict[str, Any], *, public_block: bool = F
     source_ip = str(event.get("src_ip") or "")
     eligible = AI_ADVISORY_ENABLED and int(event.get("severity", 0)) >= 2
     if public_block and event_id and source_ip:
-        _store_block_message(
-            event_id,
-            source_ip,
-            status="pending" if eligible else "unavailable",
-        )
+        if eligible:
+            _store_block_message(event_id, source_ip, status="pending")
+        else:
+            _store_block_message(
+                event_id,
+                source_ip,
+                status="ready",
+                message=public_denial_message([event]),
+            )
     if not eligible:
         return
     if source_ip and not _reserve_advisory_slot(source_ip):
         if public_block and event_id and source_ip:
-            _store_block_fallback_message(event_id, source_ip)
+            _store_block_message(
+                event_id,
+                source_ip,
+                status="ready",
+                message=public_denial_message([event]),
+            )
         return
     global _ai_advisory_worker_started
     if not _ai_advisory_worker_started:
@@ -476,7 +435,12 @@ def _enqueue_secure_ai_advisory(event: dict[str, Any], *, public_block: bool = F
         _ai_advisory_queue.put_nowait(event)
     except queue.Full:
         if public_block and event_id and source_ip:
-            _store_block_fallback_message(event_id, source_ip)
+            _store_block_message(
+                event_id,
+                source_ip,
+                status="ready",
+                message=public_denial_message([event]),
+            )
         LOGGER.warning("AI advisory queue full; deterministic WAF remains active")
 
 

@@ -25,6 +25,26 @@ from translator import build_candidate_policy_from_report  # noqa: E402
 from workflow import ApprovalError, approve_recommendation, reject_recommendation  # noqa: E402
 
 
+class _StaticLlmClient:
+    model_name = "static-test-llm"
+
+    def __init__(self, public_message: str) -> None:
+        self.public_message = public_message
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        _ = (system_prompt, user_prompt)
+        return json.dumps({
+            "incident_id": "inc_sqli_context",
+            "summary": "Observed SQL injection indicator.",
+            "severity": "high",
+            "correlated_event_ids": ["evt_sqli_context"],
+            "investigative_steps": ["Review the blocked request."],
+            "recommended_mitigations": [],
+            "limitations": "Minimized telemetry only.",
+            "public_message": self.public_message,
+        })
+
+
 class LlmAnalystUnitTests(unittest.TestCase):
     def test_secret_and_pii_redaction(self) -> None:
         text = "Authorization: Bearer super_secret_token_12345 user=alice@example.com api_key=mysecret999"
@@ -119,6 +139,71 @@ class LlmAnalystUnitTests(unittest.TestCase):
         self.assertEqual(report.model_name, "deterministic-local-analyst-0.6")
         self.assertTrue(report.public_message)
         self.assertIn("evt_http_fallback", report.correlated_event_ids)
+
+    def _sqli_events(self) -> list[dict]:
+        return [
+            {
+                "event_id": "evt_sqli_context",
+                "correlation_id": "corr_sqli_context",
+                "source_sensor": "suricata",
+                "event_type": "alert",
+                "severity": 3,
+                "occurred_at": "2026-12-16T04:00:00+00:00",
+                "src_ip": "172.28.10.10",
+                "dst_ip": "172.28.20.10",
+                "dst_port": 80,
+                "protocol": "tcp",
+                "signature": "AI-NGFW WAF SQL Injection Indicator",
+                "metadata": {"http": {"matched_rule_ids": ["200002"]}},
+            }
+        ]
+
+    def test_public_message_reflects_detected_attack_category(self) -> None:
+        report = investigate_incident("inc_sqli_context", self._sqli_events())
+        self.assertIn("SQL injection", report.public_message or "")
+        self.assertIn("threat", report.public_message or "")
+        self.assertIn("recorded for security review", report.public_message or "")
+
+        xss_events = [dict(self._sqli_events()[0], metadata={"http": {"matched_rule_ids": ["200003"]}})]
+        xss_report = investigate_incident("inc_sqli_context", xss_events)
+        self.assertIn("cross-site scripting", (xss_report.public_message or "").lower())
+        self.assertIn("recorded for security review", xss_report.public_message or "")
+
+    def test_llm_public_message_used_when_safe_and_relevant(self) -> None:
+        llm_copy = (
+            "SQL injection attempt blocked; input probing threatens the database "
+            "and was recorded for security review. Stop."
+        )
+        report = investigate_incident(
+            "inc_sqli_context",
+            self._sqli_events(),
+            client=_StaticLlmClient(llm_copy),
+        )
+        self.assertEqual(report.model_name, "static-test-llm")
+        self.assertEqual(report.public_message, llm_copy)
+
+    def test_irrelevant_or_unsafe_llm_public_message_falls_back_to_context(self) -> None:
+        generic = investigate_incident(
+            "inc_sqli_context",
+            self._sqli_events(),
+            client=_StaticLlmClient("This request was denied. Stop probing this host."),
+        )
+        self.assertIn("SQL injection", generic.public_message or "")
+
+        missing_threat_context = investigate_incident(
+            "inc_sqli_context",
+            self._sqli_events(),
+            client=_StaticLlmClient("Your SQL injection attempt was blocked. Stop probing this input."),
+        )
+        self.assertIn("recorded for security review", missing_threat_context.public_message or "")
+
+        unsafe = investigate_incident(
+            "inc_sqli_context",
+            self._sqli_events(),
+            client=_StaticLlmClient("SQL injection blocked; visit http://example.invalid for details."),
+        )
+        self.assertIn("SQL injection", unsafe.public_message or "")
+        self.assertNotIn("http", unsafe.public_message or "")
 
 
 if __name__ == "__main__":
