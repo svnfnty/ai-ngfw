@@ -84,6 +84,22 @@ const EMPTY_EVENT_SUMMARY = {
   },
 };
 
+function safeHttpUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+const CONFIGURED_PROTECTED_APP = {
+  name: import.meta.env.VITE_PROTECTED_APP_NAME?.trim() || "Protected application",
+  url: safeHttpUrl(import.meta.env.VITE_PROTECTED_APP_URL),
+  origin: safeHttpUrl(import.meta.env.VITE_PROTECTED_APP_ORIGIN),
+};
+
 function initialListPagination() {
   return Object.fromEntries(LIST_RESOURCES.map((r) => [r, { ...DEFAULT_LIST_PAGINATION }]));
 }
@@ -627,8 +643,17 @@ export default function App() {
   const pendingPolicies = data.policies.filter((p) => ["draft", "pending_approval", "approved"].includes(p.status));
   const pendingPolicyCount = policyStats.pending_total ?? pendingPolicies.length;
   const gatewayNameById = Object.fromEntries(data.nodes.map((n) => [String(n.id), n.name]));
-  // App WAF gateways: nodes with metadata.purpose === "app_waf"
+  // App WAF gateways: nodes with metadata.purpose === "app_waf".
   const appWafGateways = data.nodes.filter((n) => n.metadata && typeof n.metadata === "object" && n.metadata.purpose === "app_waf");
+  const protectedApps = [
+    ...appWafGateways.map((gw) => ({
+      id: `gateway-${gw.id}`,
+      name: gw.name,
+      url: safeHttpUrl(gw.metadata?.public_url || gw.metadata?.waf_url),
+      origin: safeHttpUrl(gw.metadata?.origin_url),
+    })),
+    ...(CONFIGURED_PROTECTED_APP.url ? [{ id: "configured-app-waf", ...CONFIGURED_PROTECTED_APP }] : []),
+  ].filter((app, index, apps) => !app.url || apps.findIndex((candidate) => candidate.url === app.url) === index);
 
   const sensorSummary = eventSummary.by_sensor || EMPTY_EVENT_SUMMARY.by_sensor;
   const suriCount = sensorSummary.suricata?.total ?? 0;
@@ -807,12 +832,16 @@ export default function App() {
                     </div>
                     <div className="status-row">
                       <span className="muted">Protected Apps</span>
-                      {appWafGateways.length > 0 ? (
+                      {protectedApps.length > 0 ? (
                         <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          {appWafGateways.map((gw) => (
-                            <a key={gw.id} href={`http://127.0.0.1:${gw.metadata?.app_port || 8090}`} target="_blank" rel="noreferrer" className="badge primary" style={{ textDecoration: "none" }}>
-                              {gw.name}
-                            </a>
+                          {protectedApps.map((app) => (
+                            app.url ? (
+                              <a key={app.id} href={app.url} target="_blank" rel="noreferrer" title={app.origin ? `Proxies to ${app.origin}` : undefined} className="badge primary" style={{ textDecoration: "none" }}>
+                                {app.name}
+                              </a>
+                            ) : (
+                              <span key={app.id} className="badge primary">{app.name}</span>
+                            )
                           ))}
                         </span>
                       ) : (
