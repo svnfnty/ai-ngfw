@@ -643,8 +643,12 @@ export default function App() {
   const pendingPolicies = data.policies.filter((p) => ["draft", "pending_approval", "approved"].includes(p.status));
   const pendingPolicyCount = policyStats.pending_total ?? pendingPolicies.length;
   const gatewayNameById = Object.fromEntries(data.nodes.map((n) => [String(n.id), n.name]));
-  // App WAF gateways: nodes with metadata.purpose === "app_waf".
+  // App WAF gateways registered as protected apps.
   const appWafGateways = data.nodes.filter((n) => n.metadata && typeof n.metadata === "object" && n.metadata.purpose === "app_waf");
+  // The deployed Railway sensor is registered separately from app-specific gateway nodes.
+  const liveWafGateways = data.nodes.filter((n) =>
+    n.metadata && typeof n.metadata === "object" && ["app_waf", "live_waf_sensor"].includes(n.metadata.purpose)
+  );
   const protectedApps = [
     ...appWafGateways.map((gw) => ({
       id: `gateway-${gw.id}`,
@@ -1174,12 +1178,12 @@ export default function App() {
               <div className="card">
                 <div className="card-header">
                   <h3 className="card-title"><BrainCircuit size={16} /> Live ML Anomaly Engine</h3>
-                  <span className="badge good"><span className="dot" /> Watching {appWafGateways.length} app WAF{appWafGateways.length !== 1 ? "s" : ""} live traffic</span>
+                  <span className="badge good"><span className="dot" /> {liveWafGateways.length} live WAF sensor{liveWafGateways.length !== 1 ? "s" : ""} registered</span>
                 </div>
                 <p className="muted" style={{ margin: "8px 0 0" }}>
-                  Every request inspected by the WAF sensor is scored automatically by Isolation Forest through{" "}
-                  <code>POST /api/v1/gateway/ai/predict</code>. Suspicious live flows raise advisory alerts for review — the ML
-                  engine never blocks traffic by itself. The table below refreshes automatically; no button needed.
+                  In <code>alerts</code> telemetry mode, blocked or flagged requests and upstream errors are scored through{" "}
+                  <code>POST /api/v1/gateway/ai/predict</code>. Use <code>all</code> mode to score every request. Suspicious live
+                  flows raise advisory alerts for review — the ML engine never blocks traffic by itself. The table refreshes automatically.
                 </p>
                 <div className="row" style={{ marginTop: 14, gap: 28 }}>
                   <div>
@@ -1208,7 +1212,7 @@ export default function App() {
                     <tbody>
                       {data.predictions.length === 0 && (
                         <tr>
-                          <td colSpan={7} className="muted">No flows scored yet. Send traffic to a protected app ({appWafGateways.map(g => g.name).join(", ") || "none registered"}) and live ML scores will appear here automatically.</td>
+                          <td colSpan={7} className="muted">No flows scored yet. Send traffic to a protected app ({liveWafGateways.map(g => g.name).join(", ") || "none registered"}) and live ML scores will appear here automatically.</td>
                         </tr>
                       )}
                       {data.predictions.map((p) => (
