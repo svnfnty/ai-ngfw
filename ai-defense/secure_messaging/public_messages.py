@@ -35,76 +35,76 @@ _RULE_PRIORITY: tuple[str, ...] = (
 
 _RULE_MESSAGES: dict[str, str] = {
     "200002": (
-        "SQL injection detected and blocked; no database query ran. Altering queries is a database threat "
-        "and this attempt was recorded for security review. Stop."
+        "SQL injection blocked; no query ran. Query tampering can expose or alter data. This threat was "
+        "recorded for security review. Stop."
     ),
     "200003": (
-        "Cross-site scripting (XSS) detected and blocked; no script was served. Injecting code is a threat "
-        "and this attempt was recorded for security review. Stop."
+        "Cross-site scripting (XSS) blocked; no script was served. Injected scripts can steal data or impersonate "
+        "users. This threat was recorded for security review. Stop."
     ),
     "200001": (
-        "Path traversal detected and blocked; no file was returned. Reading files outside the web root is "
-        "a threat and this attempt was recorded for security review. Stop."
+        "Path traversal blocked; no file was returned. It can expose server files. This threat was recorded for "
+        "security review. Stop."
     ),
     "200010": (
-        "Command injection detected and blocked; no command ran. Executing system commands is a threat "
-        "and this attempt was recorded for security review. Stop."
+        "Command injection blocked; no command ran. It can execute on the server. This threat was recorded for "
+        "security review. Stop."
     ),
     "200012": (
-        "SSRF detected and blocked; no internal service was contacted. Reaching internal systems is a threat "
-        "and this attempt was recorded for security review. Stop."
+        "SSRF blocked; no internal service was contacted. It can reach protected systems. This threat was "
+        "recorded for security review. Stop."
     ),
     "200013": (
-        "XXE injection detected and blocked; no external resource was loaded. Loading external entities is "
-        "a threat and this attempt was recorded for security review. Stop."
+        "XXE injection blocked; no external entity was loaded. It can expose files or trigger network access. "
+        "This threat was recorded for review. Stop."
     ),
     "200014": (
-        "JNDI lookup injection detected and blocked; no lookup ran. Injecting lookup expressions is a threat "
-        "and this attempt was recorded for security review. Stop."
+        "JNDI lookup injection blocked; no lookup ran. It can trigger unsafe remote lookups. This threat was "
+        "recorded for security review. Stop."
     ),
     "200016": (
-        "NoSQL operator injection detected and blocked; no query was altered. Manipulating query operators "
-        "is a threat and this attempt was recorded for security review. Stop."
+        "NoSQL injection blocked; no query was altered. It can change or expose data. This threat was recorded "
+        "for security review. Stop."
     ),
     "200017": (
-        "Open redirect attempt detected and blocked; no redirect was issued. Supplying external targets is "
-        "a threat and this attempt was recorded for security review. Stop."
+        "Open redirect blocked; no redirect was issued. It can send users to malicious sites. This threat was "
+        "recorded for review. Stop."
     ),
     "200018": (
-        "Unsafe deserialization detected and blocked; the payload was not processed. Serialized object "
-        "attacks are a threat and this attempt was recorded for security review. Stop."
+        "Unsafe deserialization blocked; the payload was not processed. It can trigger unsafe object handling. "
+        "This threat was recorded for review. Stop."
     ),
     "200019": (
-        "GraphQL introspection detected and blocked; introspection is disabled. Enumerating the API schema "
-        "is a threat and this attempt was recorded for security review. Stop."
+        "GraphQL introspection blocked. It can expose API structure. This threat was recorded for security "
+        "review. Stop."
     ),
     "200015": (
-        "HTTP header injection detected and blocked; no header was added. Spoofing response headers is a "
-        "threat and this attempt was recorded for security review. Stop."
+        "HTTP header injection blocked; no header was added. It can spoof responses. This threat was recorded "
+        "for security review. Stop."
     ),
     "200004": (
-        "Automated scanning detected and blocked; the request was not forwarded. Probing this host is a "
-        "threat and this attempt was recorded for security review. Stop."
+        "Automated scanning blocked; the request was not forwarded. It can reveal exposed resources. This threat "
+        "was recorded for review. Stop."
     ),
     "200005": (
-        "Sensitive path probe detected and blocked; the path is not exposed. Enumerating host resources is "
-        "a threat and this attempt was recorded for security review. Stop."
+        "Sensitive path probe blocked; no resource was returned. It can expose protected files. This threat was "
+        "recorded for review. Stop."
     ),
     "200007": (
-        "API documentation probe blocked; that endpoint is disabled. Probing internal API details is a "
-        "threat and this attempt was recorded for security review. Stop."
+        "API documentation probe blocked; the endpoint is disabled. It can expose API details. This threat was "
+        "recorded for review. Stop."
     ),
     "200006": (
-        "High-volume enumeration detected and blocked. Scanning this host is a threat and this attempt was "
-        "recorded for security review. Wait before retrying."
+        "High-volume enumeration blocked. It can reveal protected resources. This threat was recorded for "
+        "security review. Stop."
     ),
     "200008": (
-        "Repeated blocked requests detected; access is temporarily blocked. Continued probing is a threat "
-        "and this attempt was recorded for security review. Stop and wait."
+        "Repeated requests blocked; access is temporarily limited. Continued probing can reveal resources. This "
+        "threat was recorded for review. Stop and wait."
     ),
     "200009": (
-        "Request rate limit exceeded and blocked. Automated flooding is a threat and this attempt was "
-        "recorded for security review. Slow down and wait."
+        "Rate limit exceeded; requests were blocked. Flooding can disrupt service. This threat was recorded for "
+        "security review. Slow down and wait."
     ),
 }
 
@@ -216,19 +216,53 @@ _PUBLIC_MESSAGE_THREAT_KEYWORDS: tuple[str, ...] = (
     "attack",
 )
 
+_PUBLIC_MESSAGE_BLOCK_KEYWORDS: tuple[str, ...] = (
+    "blocked",
+    "denied",
+    "deny",
+    "rejected",
+    "stopped",
+    "not forwarded",
+)
+
+_PUBLIC_MESSAGE_REASON_KEYWORDS: tuple[str, ...] = (
+    "because",
+    " can ",
+    " could ",
+    " may ",
+    " might ",
+    "threaten",
+    "risk",
+    "enables",
+    "allows",
+)
+
+_PUBLIC_MESSAGE_STOP_KEYWORDS: tuple[str, ...] = (
+    "stop",
+    "wait",
+    "slow down",
+    "cease",
+    "do not continue",
+    "do not retry",
+)
+
 
 def public_message_matches_attack_context(message: str, events: list[dict[str, Any]]) -> bool:
-    """Check that LLM-authored denial copy names the attack category and says it is recorded."""
+    """Require concise LLM copy to explain the threat, denial, review record, and stop instruction."""
     rule_id = _context_rule(events)
-    if rule_id is None:
-        return True
     lowered = message.lower()
-    keywords = _RULE_MESSAGE_KEYWORDS.get(rule_id, ())
+    keywords = _RULE_MESSAGE_KEYWORDS.get(rule_id, ()) if rule_id else ()
     if keywords and not any(keyword in lowered for keyword in keywords):
         return False
     if not any(keyword in lowered for keyword in _PUBLIC_MESSAGE_RECORD_KEYWORDS):
         return False
     if not any(keyword in lowered for keyword in _PUBLIC_MESSAGE_THREAT_KEYWORDS):
+        return False
+    if not any(keyword in lowered for keyword in _PUBLIC_MESSAGE_BLOCK_KEYWORDS):
+        return False
+    if not any(keyword in lowered for keyword in _PUBLIC_MESSAGE_REASON_KEYWORDS):
+        return False
+    if not any(keyword in lowered for keyword in _PUBLIC_MESSAGE_STOP_KEYWORDS):
         return False
     return True
 
@@ -241,6 +275,6 @@ def public_denial_message(events: list[dict[str, Any]]) -> str:
     count = max(1, len(events))
     noun = "event" if count == 1 else "events"
     return (
-        f"AI defense reviewed {count} related {noun}. Probing this host is a threat and this attempt was "
-        "recorded for security review. Stop."
+        f"Suspicious activity from {count} related {noun} was blocked because it can expose protected resources. "
+        "This threat was recorded for security review. Stop."
     )

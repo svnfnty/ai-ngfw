@@ -654,14 +654,14 @@ h1{max-width:480px;margin:0;font-size:clamp(34px,8vw,54px);line-height:.99;lette
 @keyframes scan{0%{transform:translateY(-20%);opacity:0}14%{opacity:.8}70%{opacity:.65}100%{transform:translateY(570%);opacity:0}}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}@keyframes ring{0%{transform:scale(.55);opacity:.75}100%{transform:scale(1.9);opacity:0}}@keyframes meter{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}@keyframes grid-drift{to{background-position:42px 42px}}
 @media(max-width:460px){body{padding:14px}.content{padding:24px 20px}.meta{grid-template-columns:1fr}.meta-item:last-child{text-align:left}.eyebrow-right{display:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
-</style></head><body><main class="shell"><section class="card" id="block-page" aria-labelledby="block-title" data-event-id="__EVENT_ID__" data-ai-state="__AI_STATE__"><div class="scanline" aria-hidden="true"></div><div class="content">
+</style></head><body><main class="shell"><section class="card" id="block-page" aria-labelledby="block-title" data-event-id="__EVENT_ID__" data-ai-state="__AI_STATE__" data-fallback-message="__FALLBACK_MESSAGE__"><div class="scanline" aria-hidden="true"></div><div class="content">
 <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>Threat response / active</span><span class="eyebrow-right">Perimeter enforcement</span></div>
 <div class="status"><span class="pulse" aria-hidden="true"></span>__STATUS_CODE__ · Access denied</div>
 <h1 id="block-title">Request<br>terminated.</h1>
 <section class="message-panel" aria-live="polite" aria-atomic="true"><div class="message-head"><span>AI defense message</span><span class="message-state" id="message-state">__AI_STATE_LABEL__</span></div><p class="message-text" id="ai-message">__AI_MESSAGE__</p><div class="meter" aria-hidden="true"></div></section>
 <div class="meta"><div class="meta-item"><div class="meta-label">Decision</div><div class="meta-value">AI_NGFW_ACCESS_DENIED</div></div><div class="meta-item"><div class="meta-label">Event reference</div><div class="meta-value">__EVENT_ID__</div></div></div>
 </div></section></main><script nonce="__SCRIPT_NONCE__">
-(()=>{const root=document.getElementById("block-page"),message=document.getElementById("ai-message"),state=document.getElementById("message-state");const fallback="This request was denied and was not forwarded. The host security policy remains active.";if(root.dataset.aiState!=="pending")return;const deadline=Date.now()+90000;const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));async function poll(){while(Date.now()<deadline){try{const response=await fetch("/__waf/block-message/"+encodeURIComponent(root.dataset.eventId),{cache:"no-store",credentials:"same-origin"});if(response.status===404)break;if(!response.ok)throw new Error("pending");const result=await response.json();if(result.status==="ready"&&typeof result.message==="string"){message.textContent=result.message;state.textContent="Response received";return}if(result.status==="unavailable")break}catch(_error){}await pause(1200)}message.textContent=fallback;state.textContent="Enforcement active"}poll()})();
+(()=>{const root=document.getElementById("block-page"),message=document.getElementById("ai-message"),state=document.getElementById("message-state");const fallback=root.dataset.fallbackMessage;if(root.dataset.aiState!=="pending")return;const deadline=Date.now()+90000;const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));async function poll(){while(Date.now()<deadline){try{const response=await fetch("/__waf/block-message/"+encodeURIComponent(root.dataset.eventId),{cache:"no-store",credentials:"same-origin"});if(response.status===404)break;if(!response.ok)throw new Error("pending");const result=await response.json();if(result.status==="ready"&&typeof result.message==="string"){message.textContent=result.message;state.textContent="Response received";return}if(result.status==="unavailable")break}catch(_error){}await pause(1200)}message.textContent=fallback;state.textContent="Enforcement active"}poll()})();
 </script></body></html>"""
 
 
@@ -680,7 +680,7 @@ def _blocked_response(
     retry_after = int(verdict.get("retry_after_seconds", 60)) if status_code == 429 else None
     cached_message = _get_block_message(event_id, client_ip)
     block_message_status, block_message = cached_message or ("unavailable", "")
-    fallback_message = "This request was denied and was not forwarded. The host security policy remains active."
+    fallback_message = public_denial_message([event])
     stop_directive: dict[str, Any] = {
         "protocol": AI_STOP_PROTOCOL,
         "directive": "cease_requests",
@@ -756,6 +756,7 @@ def _blocked_response(
             "__AI_STATE__": block_message_status,
             "__AI_STATE_LABEL__": state_label,
             "__AI_MESSAGE__": html.escape(page_message),
+            "__FALLBACK_MESSAGE__": html.escape(fallback_message, quote=True),
         }.items():
             page = page.replace(token, value)
         response_headers["Content-Security-Policy"] = (
