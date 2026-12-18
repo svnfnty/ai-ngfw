@@ -33,11 +33,11 @@ export default function ChangePasswordDialog({ open, onClose, token }) {
   }
 
   return (
-    <div className="cmd-backdrop" onClick={onClose}>
-      <div className="cmd-modal" style={{ width: "min(420px, 92vw)", padding: 20 }} onClick={(e) => e.stopPropagation()}>
+    <div className="cmd-backdrop" role="presentation" onClick={onClose}>
+      <div className="cmd-modal" role="dialog" aria-modal="true" aria-label="Change password" style={{ width: "min(420px, 92vw)", padding: 20 }} onClick={(e) => e.stopPropagation()}>
         <div className="card-header">
           <h3 className="card-title"><KeyRound size={15} /> Change Password</h3>
-          <button type="button" className="icon-btn" onClick={onClose}><X size={15} /></button>
+          <button type="button" className="icon-btn" aria-label="Close change password" onClick={onClose}><X size={15} /></button>
         </div>
 
         {error && <div className="error-banner">{error}</div>}

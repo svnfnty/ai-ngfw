@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 CONTROL_PLANE_URL = os.environ.get("CONTROL_PLANE_URL", "http://control-plane-api:8080").rstrip("/")
-GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "ngfw_gw_seeded_lab_token")
+GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "")
 
 app = FastAPI(
     title="TaskManager — AI-NGFW Demo API",

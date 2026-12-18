@@ -22,7 +22,14 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from inspector import LiveFlowTracker, ReconRateTracker, inspect_http_request
 
 CONTROL_PLANE_URL = os.environ.get("CONTROL_PLANE_URL", "http://control-plane-api:8080").rstrip("/")
-GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "ngfw_gw_seeded_lab_token")
+GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "")
+# Only honor X-Forwarded-For from explicitly configured reverse proxies (comma-separated IPs).
+# The demo app is normally exposed directly, so an empty list is the safe default.
+TRUSTED_PROXY_HOSTS = frozenset(
+    host.strip()
+    for host in os.environ.get("AI_NGFW_TRUSTED_PROXY_HOSTS", "").split(",")
+    if host.strip()
+)
 WAF_ENFORCE = os.environ.get("WAF_ENFORCE", "true").lower() in {"1", "true", "yes"}
 SENSOR_DST_IP = os.environ.get("SENSOR_DST_IP", "172.28.20.10")
 ML_LIVE_ENABLED = os.environ.get("ML_LIVE_ENABLED", "true").lower() in {"1", "true", "yes"}
@@ -50,12 +57,19 @@ _ml_worker_started = False
 
 
 def _normalize_client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else ""
     forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    candidate = forwarded or (request.client.host if request.client else "172.28.10.10")
+    # Never trust a client-supplied X-Forwarded-For unless the direct TCP peer is
+    # an explicitly trusted proxy; otherwise callers could spoof source IPs in
+    # rate tracking, telemetry, and ML flow records.
+    candidate = forwarded if peer in TRUSTED_PROXY_HOSTS and forwarded else peer
     try:
         return str(ipaddress.ip_address(candidate))
     except ValueError:
-        return "172.28.10.10"
+        try:
+            return str(ipaddress.ip_address(peer))
+        except ValueError:
+            return "172.28.10.10"
 
 
 _HOST_LABEL_RE = re.compile(r"(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")

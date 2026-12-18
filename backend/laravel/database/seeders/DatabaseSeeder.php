@@ -21,7 +21,10 @@ class DatabaseSeeder extends Seeder
         }
         $adminName = (string) env('AI_NGFW_ADMIN_NAME', 'Administrator');
         $orgName = (string) env('AI_NGFW_ORG_NAME', 'AI-NGFW');
-        $gatewayToken = (string) env('AI_NGFW_GATEWAY_TOKEN', 'ngfw_gw_seeded_lab_token');
+        $gatewayToken = (string) env('AI_NGFW_GATEWAY_TOKEN', '');
+        if ($gatewayToken === '') {
+            throw new \RuntimeException('AI_NGFW_GATEWAY_TOKEN must be set before seeding the control plane.');
+        }
 
         $now = now();
         $orgId = DB::table('organizations')->insertGetId([

@@ -120,6 +120,7 @@ function initialListPagination() {
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem("ngfw_token") || "");
   const [prefs, setPrefs] = useState(() => loadPreferences());
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [user, setUser] = useState(null);
@@ -185,8 +186,39 @@ export default function App() {
     savePreferences(prefs);
   }, [prefs]);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(event) {
+      if (event.key === "Escape") setMobileNavOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 900px)");
+    function onChange(event) {
+      if (!event.matches) setMobileNavOpen(false);
+    }
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
   function updatePrefs(patch) {
     setPrefs((prev) => ({ ...prev, ...patch }));
+  }
+
+  function handleToggleSidebar() {
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      setMobileNavOpen((open) => !open);
+      return;
+    }
+    updatePrefs({ sidebarOpen: !prefs.sidebarOpen });
   }
 
   function restoreDefaults() {
@@ -488,6 +520,7 @@ export default function App() {
     setPolicyStats({ total: 0, pending_total: 0 });
     setToken("");
     setUser(null);
+    setMobileNavOpen(false);
   }
 
   async function handlePolicyAction(id, action) {
@@ -718,20 +751,41 @@ export default function App() {
     <div
       className={`sidebar-wrapper ${prefs.sidebarOpen ? "" : "collapsed"}`}
       data-collapsible={prefs.sidebarCollapsible}
+      data-mobile-open={mobileNavOpen ? "true" : "false"}
     >
+      {mobileNavOpen && (
+        <div
+          className="sidebar-mobile-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
       <Sidebar
         activeTab={tab}
-        onSelectTab={setTab}
+        onSelectTab={(nextTab) => {
+          setTab(nextTab);
+          setMobileNavOpen(false);
+        }}
         counts={counts}
         nodes={data.nodes}
         selectedNode={selectedNode}
-        onSelectNode={setSelectedNode}
+        onSelectNode={(nodeId) => {
+          setSelectedNode(nodeId);
+          setMobileNavOpen(false);
+        }}
         user={user}
         themeMode={prefs.themeMode}
         onChangeThemeMode={(themeMode) => updatePrefs({ themeMode })}
-        onOpenPreferences={() => setPrefsOpen(true)}
-        onOpenChangePassword={() => setPwOpen(true)}
+        onOpenPreferences={() => {
+          setMobileNavOpen(false);
+          setPrefsOpen(true);
+        }}
+        onOpenChangePassword={() => {
+          setMobileNavOpen(false);
+          setPwOpen(true);
+        }}
         onLogout={handleLogout}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
       <div className="sidebar-inset">
@@ -741,7 +795,7 @@ export default function App() {
           onRestoreDefaults={restoreDefaults}
           prefsOpen={prefsOpen}
           onPrefsOpenChange={setPrefsOpen}
-          onToggleSidebar={() => updatePrefs({ sidebarOpen: !prefs.sidebarOpen })}
+          onToggleSidebar={handleToggleSidebar}
           onNavigate={setTab}
           onRefresh={() => loadAll(token)}
           loading={loading}
@@ -1127,7 +1181,7 @@ export default function App() {
 
           {tab === "events" && (
             <div className="card">
-              <div className="row" style={{ marginBottom: 14 }}>
+              <div className="row events-filter-row" style={{ marginBottom: 14 }}>
                 <div className="field" style={{ minWidth: 170 }}>
                   <label>Filter by Sensor</label>
                   <select className="select" value={sensorFilter} onChange={(e) => setSensorFilter(e.target.value)}>
@@ -1392,7 +1446,7 @@ export default function App() {
                   <span className="muted">On-demand score through the same /predict path</span>
                 </div>
                 <form onSubmit={handleRunPredict} className="form-grid">
-                  <div className="field" style={{ gridColumn: "span 2" }}>
+                  <div className="field" style={{ gridColumn: "1 / -1" }}>
                     <label>Traffic Scenario Preset</label>
                     <select
                       className="select"

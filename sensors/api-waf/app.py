@@ -39,7 +39,7 @@ from secure_messaging.public_messages import public_denial_message
 
 UPSTREAM_URL = os.environ.get("UPSTREAM_URL", "http://control-plane-api:8080").rstrip("/")
 CONTROL_PLANE_URL = os.environ.get("CONTROL_PLANE_URL", UPSTREAM_URL).rstrip("/")
-GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "ngfw_gw_seeded_lab_token")
+GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "")
 WAF_ENFORCE = os.environ.get("WAF_ENFORCE", "true").lower() in {"1", "true", "yes"}
 ML_LIVE_ENABLED = os.environ.get("ML_LIVE_ENABLED", "true").lower() in {"1", "true", "yes"}
 TELEMETRY_MODE = os.environ.get("WAF_TELEMETRY_MODE", "alerts").strip().lower()

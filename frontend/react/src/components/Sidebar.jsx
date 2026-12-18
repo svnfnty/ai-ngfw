@@ -23,6 +23,7 @@ import {
   Shield,
   ShieldAlert,
   Sun,
+  X,
 } from "lucide-react";
 
 export const NAV_GROUPS = [
@@ -104,6 +105,7 @@ export default function Sidebar({
   onOpenPreferences,
   onOpenChangePassword,
   onLogout,
+  onCloseMobile,
 }) {
   const [gwMenuOpen, setGwMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -139,6 +141,15 @@ export default function Sidebar({
   return (
     <aside className="app-sidebar">
       <div className="sidebar-header">
+        <button
+          type="button"
+          className="icon-btn sidebar-mobile-close"
+          aria-label="Close navigation"
+          title="Close navigation"
+          onClick={() => onCloseMobile?.()}
+        >
+          <X size={16} />
+        </button>
         <a
           href="#command"
           className="sidebar-brand"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
 import { flatNavItems } from "./Sidebar.jsx";
 
@@ -56,13 +57,13 @@ export default function SearchDialog({ onNavigate, incidents = [], policies = []
     <>
       <button type="button" className="search-trigger" onClick={() => setOpen(true)}>
         <Search size={14} />
-        <span>Search views, policies, incidents...</span>
+        <span className="search-trigger-label">Search views, policies, incidents...</span>
         <span className="kbd">Ctrl+K</span>
       </button>
 
-      {open && (
+      {open && createPortal(
         <div className="cmd-backdrop" onClick={() => setOpen(false)}>
-          <div className="cmd-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="cmd-modal" role="dialog" aria-modal="true" aria-label="Search dashboard" onClick={(e) => e.stopPropagation()}>
             <div className="cmd-input-row">
               <Search size={16} color="var(--muted-foreground)" />
               <input
@@ -72,7 +73,7 @@ export default function SearchDialog({ onNavigate, incidents = [], policies = []
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <button type="button" className="icon-btn" onClick={() => setOpen(false)}>
+              <button type="button" className="icon-btn" aria-label="Close search" onClick={() => setOpen(false)}>
                 <X size={15} />
               </button>
             </div>
@@ -104,7 +105,8 @@ export default function SearchDialog({ onNavigate, incidents = [], policies = []
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

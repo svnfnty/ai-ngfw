@@ -19,6 +19,12 @@
 #
 # Phase 8 Centralized control plane (PostgreSQL + Laravel API + React dashboard):
 #   docker compose --profile phase8 up -d --build
+#
+# Security: the fallbacks below are local-lab conveniences, not production secrets.
+# Before exposing ports beyond 127.0.0.1, set strong values in .env for
+# POSTGRES_PASSWORD, LARAVEL_APP_KEY, AI_NGFW_ANALYST_API_KEY,
+# AI_NGFW_INFERENCE_API_KEY, AI_NGFW_MODEL_HMAC_KEY, AI_NGFW_POLICY_HMAC_KEY,
+# and AI_NGFW_GATEWAY_TOKEN.
 
 services:
   suricata:
@@ -202,7 +208,7 @@ services:
       AI_NGFW_ADMIN_NAME: ${AI_NGFW_ADMIN_NAME:-Administrator}
       AI_NGFW_ADMIN_EMAIL: ${AI_NGFW_ADMIN_EMAIL:-admin@ai-ngfw.lab}
       AI_NGFW_ADMIN_PASSWORD: ${AI_NGFW_ADMIN_PASSWORD:-}
-      AI_NGFW_GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:-ngfw_gw_seeded_lab_token}
+      AI_NGFW_GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:?Set AI_NGFW_GATEWAY_TOKEN in .env}
     expose:
       - "8080"
     mem_limit: 384m
@@ -224,7 +230,7 @@ services:
       UPSTREAM_AUTH_HEADER_NAME: ${API_WAF_UPSTREAM_AUTH_HEADER_NAME:-}
       UPSTREAM_AUTH_HEADER_VALUE: ${API_WAF_UPSTREAM_AUTH_HEADER_VALUE:-}
       CONTROL_PLANE_URL: http://control-plane-api:8080
-      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:-ngfw_gw_seeded_lab_token}
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:?Set AI_NGFW_GATEWAY_TOKEN in .env}
       AI_NGFW_ANALYST_URL: http://llm-analyst:8002
       AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
       AI_DEFENSE_SHARED_KEY: ${AI_DEFENSE_SHARED_KEY:-}

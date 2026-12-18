@@ -204,7 +204,7 @@ export default function ApprovalFocusPanel({
                 <code className="mono">{activePolicy.signature_sha256 || "Pending approval"}</code>
               </div>
 
-              <div className="row" style={{ margin: "12px 0" }}>
+              <div className="row policy-actions" style={{ margin: "12px 0" }}>
                 <button
                   type="button"
                   className="btn good"

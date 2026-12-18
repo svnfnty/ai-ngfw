@@ -17,7 +17,7 @@ export default function PaginationBar({
       <span className="muted">
         Showing {from}–{to} of {total} {label}
       </span>
-      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+      <div className="row pagination-controls" style={{ gap: 6, flexWrap: "wrap" }}>
         <span className="muted" style={{ fontSize: 12 }}>Rows per page</span>
         <select
           className="select pagination-size"

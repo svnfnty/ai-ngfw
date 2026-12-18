@@ -137,7 +137,7 @@ export default function TopologyGraph({ nodes = [], activePolicy }) {
       </div>
 
       <div className="graph-shell">
-        <div className="graph-canvas" style={{ height: 440, padding: 0, overflow: "hidden" }}>
+        <div className="graph-canvas graph-canvas-topology">
           <ReactFlow
             nodes={rfNodes}
             edges={rfEdges}

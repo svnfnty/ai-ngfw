@@ -18,7 +18,7 @@ services:
       - "8080"
     environment:
       CONTROL_PLANE_URL: http://control-plane-api:8080
-      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN}
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:?Set AI_NGFW_GATEWAY_TOKEN in .env}
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
@@ -41,7 +41,7 @@ services:
     environment:
       UPSTREAM_URL: http://novacart:8080
       CONTROL_PLANE_URL: http://control-plane-api:8080
-      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN}
+      GATEWAY_TOKEN: ${AI_NGFW_GATEWAY_TOKEN:?Set AI_NGFW_GATEWAY_TOKEN in .env}
       AI_NGFW_ANALYST_URL: http://llm-analyst:8002
       AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
       AI_DEFENSE_SHARED_KEY: ${AI_DEFENSE_SHARED_KEY:-}

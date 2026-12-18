@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 CONTROL_PLANE_URL = os.environ.get("CONTROL_PLANE_URL", "http://control-plane-api:8080").rstrip("/")
-GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "ngfw_gw_seeded_lab_token")
+GATEWAY_TOKEN = os.environ.get("GATEWAY_TOKEN", "")
 
 DEMO_PRODUCTS = [
     {"sku": "FW-100", "name": "Edge NGFW Appliance", "zone": "Perimeter", "price": 12999, "stock": 12, "desc": "High-throughput layer-7 inspection, 40 Gbps, redundant PSU"},

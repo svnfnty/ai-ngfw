@@ -7,7 +7,7 @@ export default function EventDrawer({ item, onClose, onAnalyze, analyzing = fals
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+      <div className="drawer" role="dialog" aria-modal="true" aria-label="Record inspector" onClick={(e) => e.stopPropagation()}>
         <div className="card-header" style={{ marginBottom: 4 }}>
           <div>
             <div className="muted" style={{ fontSize: 11 }}>
@@ -17,7 +17,7 @@ export default function EventDrawer({ item, onClose, onAnalyze, analyzing = fals
               {isIncident ? item.title : item.signature || item.event_type}
             </h3>
           </div>
-          <button type="button" className="btn secondary" onClick={onClose}>
+          <button type="button" className="btn secondary" aria-label="Close inspector" title="Close inspector" onClick={onClose}>
             <X size={15} />
           </button>
         </div>
