@@ -1030,6 +1030,11 @@ async def waf_inspection_middleware(request: Request, call_next: Any) -> Respons
             upstream_timeout,
         )
     except (OSError, http.client.HTTPException):
+        LOGGER.exception(
+            "API upstream request failed for %s:%s",
+            UPSTREAM_HOST,
+            UPSTREAM_PORT,
+        )
         return JSONResponse(
             status_code=502,
             content={"error": "AI-NGFW API upstream unavailable"},
