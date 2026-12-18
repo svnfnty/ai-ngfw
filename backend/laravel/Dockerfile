@@ -1,13 +1,16 @@
 FROM php:8.4-cli-alpine
 
-RUN apk add --no-cache postgresql-dev sqlite-dev \
-    && docker-php-ext-install pdo_pgsql pdo_sqlite
+RUN apk add --no-cache libxml2-dev oniguruma-dev postgresql-dev sqlite-dev unzip \
+    && docker-php-ext-install dom mbstring pdo_pgsql pdo_sqlite
+
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
 WORKDIR /var/www/html
 COPY backend/laravel /var/www/html
 
 RUN rm -f /var/www/html/.env /var/www/html/database/database.sqlite \
-    && mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache bootstrap/cache
+    && mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache bootstrap/cache \
+    && composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
 
 EXPOSE 8080
 
