@@ -1,0 +1,15 @@
+{
+  "release": {
+    "artifact_file": "isolation-forest-0.1.0.joblib",
+    "artifact_sha256": "37aaf0fec75f0f71b6fc01dc06d34465bbce306081b78a949bb2dcd218ac50e4",
+    "dataset_sha256": "1b4bfc3b944d39332f8c1be740f325d592e1d42e89f98e44c014ee5bde3cc06d",
+    "model": "isolation-forest",
+    "model_version": "0.1.0",
+    "test_f1": 0.9231,
+    "test_fpr": 0.0368
+  },
+  "signature": {
+    "alg": "hmac-sha256",
+    "value": "bccb71b0a955280b05e492c505536f73e09c13d96dfb14e4873fa9d653fde141"
+  }
+}

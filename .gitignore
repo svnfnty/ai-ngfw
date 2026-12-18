@@ -36,6 +36,8 @@ datasets/*
 *.pem
 ai-engine/model-registry/artifacts/*
 !ai-engine/model-registry/artifacts/.gitkeep
+!ai-engine/model-registry/artifacts/isolation-forest-0.1.0.joblib
+!ai-engine/model-registry/artifacts/isolation-forest-0.1.0.joblib.sig.json
 
 # IDE / OS
 .vscode/
