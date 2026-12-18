@@ -11,7 +11,7 @@
 [![Laravel](https://img.shields.io/badge/Laravel-PHP%20API-FF2D20.svg?logo=laravel&logoColor=white)](#architecture)
 [![React](https://img.shields.io/badge/React%2019%20%2B%20Vite-Operator%20Dashboard-61DAFB.svg?logo=react&logoColor=black)](#run-the-local-demo)
 
-[Quick start](#run-the-local-demo) · [What it protects](#what-it-can-protect) · [Why it is different](#why-ai-ngfw-is-different-from-other-firewalls) · [Architecture](#architecture) · [Results](#benchmarks-and-results) · [Docs](#documentation)
+[Quick start](#run-the-local-demo) · [What it protects](#what-it-can-protect) · [Why it is different](#why-ai-ngfw-is-different-from-other-firewalls) · [AI-driven attacks](#how-it-stops-ai-driven-and-automated-attacks) · [Architecture](#architecture) · [Results](#benchmarks-and-results) · [Docs](#documentation)
 
 </div>
 
@@ -89,6 +89,41 @@ flowchart LR
 6. **Investigate and recommend.** The control plane correlates events into incidents. ML anomaly scores are advisory signals. At severity 2+, the WAF can send minimized evidence to the constrained LLM analyst over an AES-256-GCM authenticated-encrypted channel; the returned report is validated and shown to an operator. It never changes WAF behavior automatically.
 7. **Protect one app per WAF instance.** The current WAF proxies to one trusted `UPSTREAM_URL`. Run one WAF instance per app and point all instances at the same control plane. The included NovaCart and TaskManager demos use this pattern.
 8. **Use monitor mode when rolling out.** Set `WAF_ENFORCE=false` to log without blocking while tuning rules, then switch to enforcing mode.
+
+## How it stops AI-driven and automated attacks
+
+AI-driven attackers and autonomous agents have no special entrance: they send HTTP requests, probe paths, and retry at machine speed. AI-NGFW stops them with deterministic controls on the actual traffic and separately hardens its own AI layer so it cannot be turned into an attack tool.
+
+### 1. Block the behavior, not the claimed identity
+
+An LLM agent, a script, or a human using a scanner all get the same verdict on the same request — the WAF does not trust a User-Agent or an agent's stated intent.
+
+- **Payload inspection:** requests are decoded through nested URL/HTML/JSON escaping and SQL-comment normalization before signatures run, blocking SQLi, XSS, path traversal, command injection, SSTI, SSRF, XXE, Log4Shell/JNDI, NoSQLi, open redirects, unsafe deserialization, GraphQL introspection, and CRLF/header injection — even when the payload is obfuscated or split with comments.
+- **Reconnaissance and automation controls:** known scanner user-agents, sensitive recon paths (such as `/.env`, `/.git`, `/.aws/credentials`, backups, admin panels), and API documentation endpoints are blocked. API docs UIs are disabled on the WAF and protected apps.
+- **Throttling at machine speed:** requests exceeding the body limit get `413`. Per-source/global rate limits and per-route limits return `429` with `Retry-After`. Repeated WAF blocks trigger escalating per-source cooldowns (default: 4 blocks in 60 seconds → 10-minute cooldown, doubling on repeat lockouts up to 1 hour). Unknown-route bursts and repeated invalid `Host` headers get their own cooldowns.
+- **Hard boundary:** blocked requests are never forwarded to the origin. WAF inspection, rate limits, and cooldowns stay active even if the control plane, ML engine, or LLM analyst is slow, offline, or compromised. The AI is never asked to approve a block.
+- **Evidence for investigation:** blocked and flagged flows are scored by ML in the background and correlated into incidents for operator review. ML anomaly scores are advisory signals and do not drive blocking.
+
+### 2. Harden the AI layer against injection and compromise
+
+Attackers also target the firewall's own AI through indirect prompt injection in attacker-controlled fields (HTTP headers, URLs, DNS names, TLS SNI, payload previews) and through API probing. AIDRE defends that boundary:
+
+- **Untrusted evidence is minimized and contained:** incident evidence is capped (up to 25 events, 320 characters per field), stripped of secrets, tokens, emails, and raw payloads, then escaped inside `<untrusted_network_evidence>` delimiters. Injection indicators are recorded rather than obeyed.
+- **The LLM has no authority:** the analyst has no shell, SQL, or `nftables` execution tools. Its output must be valid JSON matching a schema, every cited `event_id` must exist in the supplied evidence, and mitigation drafts are restricted to `drop`, `reject`, or `rate_limit` with bounded CIDR scope and TTL. Bypass attempts such as `"action": "accept"`, broad `0.0.0.0/0` blocks, shell commands, and non-JSON output are rejected. Public denial copy is validated against the detected attack category and falls back to deterministic category-specific text.
+- **Model and API abuse defenses:** ML and analyst APIs require authentication keys, enforce sliding-window rate limits, check HTTP method/route conformance, and screen for injection patterns. Models are signature-verified (SHA-256 + HMAC-SHA256) before loading, datasets require approval and manifest hashes, and drift monitoring tracks feature shifts.
+- **Compromise containment:** if AI compromise is suspected, Level 4 response disables compromised inference (`503`) while `nftables` keeps enforcing trusted baseline policies. The WAF-to-analyst channel uses AES-256-GCM authenticated encryption with fresh nonces, replay/stale-message rejection, and key rotation after compromise.
+- **Verified by adversarial tests:** the prompt-injection suite rejects **100% of simulated compromised outputs** (`tests/adversarial/test_prompt_injection.py`), including delimiter breakout in a `User-Agent`, `"accept"` firewall bypasses, broad CIDR blocks, hallucinated event IDs, shell commands, and malformed responses.
+
+### 3. Signal cooperative AI agents to stop
+
+Blocked responses carry a machine-readable stop protocol, `ai-ngfw-stop-v1`, intended for cooperative autonomous clients and AI agents:
+
+- **Headers:** `X-AI-NGFW-Blocked: true`, `X-AI-NGFW-Directive: cease-requests`, `X-AI-NGFW-Stop: 1`, `X-AI-NGFW-Protocol: ai-ngfw-stop-v1`, `X-AI-NGFW-Policy`, `X-AI-NGFW-Event-ID`, and `Retry-After` on `429`.
+- **Bodies:** HTML block pages include matching `meta` tags and a policy link; JSON responses include a `stop` object with the directive, scope, reason, event ID, and policy URL.
+- **Policy document:** `GET /.well-known/ai-ngfw-policy.json` states the protocol, blocked status codes, detection headers/meta fields, and instructs automated clients to cease requests, not retry, and not attempt evasion.
+- **Category-aware denial message:** the block page can display a short analyst-written message that names the attack category, states that the request was blocked and recorded, and tells the client to stop or wait. It is validated or replaced with deterministic fallback copy and never exposes signatures, paths, payloads, or identifiers.
+
+These signals help observability and cooperation, but they are **not an enforcement mechanism**. A hostile autonomous attacker can ignore text, rotate source IPs, and change its User-Agent. What actually stops it is deterministic request blocking, escalating cooldowns, origin cloaking (apps published only through the WAF), and upstream shared edge rate limits or bot controls. In-memory per-source counters do not coordinate across WAF replicas or track IP-hopping attackers, so internet-facing services should pair AI-NGFW with shared edge throttling and bot-management defenses.
 
 ## How it protects your servers and network equipment
 
