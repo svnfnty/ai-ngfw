@@ -18,12 +18,13 @@ External host access is provided by the **AI-NGFW API WAF** reverse proxy on `ht
 | `POST` | `/api/v1/auth/logout` | `auth.human` | Revoke active operator token |
 | `GET` | `/api/v1/auth/me` | `auth.human` | Return current user and role |
 | `GET` | `/api/v1/overview` | `auth.human` | Command center counts and active policy |
-| `POST` | `/api/v1/nodes/register` | `admin,secops` | Register gateway node & issue scoped gateway token |
+| `POST` | `/api/v1/nodes/register` | `admin,secops` | Register gateway identity & issue scoped token; node remains `registered` until its first heartbeat |
 | `GET` | `/api/v1/nodes` | `auth.human` | List gateway nodes |
+| `DELETE` | `/api/v1/nodes/{id}` | `admin,secops` | Revoke a gateway token and delete its node record; linked network segments become unassigned and historical events remain |
 | `GET` | `/api/v1/nodes/{id}/health` | `auth.human` | Node health & enforced policy version |
 | `POST` | `/api/v1/gateway/nodes/{id}/heartbeat` | `auth.gateway` | Gateway heartbeat & policy sync status |
 | `POST` | `/api/v1/events/ingest` | `auth.gateway` | Ingest normalized telemetry & open incidents |
-| `POST` | `/api/v1/gateway/ai/predict` | `auth.gateway` | Live ML flow scoring posted automatically by the WAF sensor for every inspected request (persists `ai_predictions`, raises deduplicated advisory anomaly alerts) |
+| `POST` | `/api/v1/gateway/ai/predict` | `auth.gateway` | Persist a live WAF flow score and raise a deduplicated advisory alert when suspicious |
 | `GET` | `/api/v1/events` | `auth.human` | Paginated security events (`?page=&per_page=&sensor=&severity_min=&q=`) plus all-time sensor summary |
 | `GET` | `/api/v1/incidents` | `auth.human` | Paginated correlated incidents |
 | `GET` | `/api/v1/incidents/{id}` | `auth.human` | Incident detail & related events |

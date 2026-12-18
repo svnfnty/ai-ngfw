@@ -42,6 +42,7 @@ Route::prefix('v1')->group(function () {
         // Privileged infrastructure & policy enforcement actions (admin, secops only)
         Route::middleware('role:admin,secops')->group(function () {
             Route::post('/nodes/register', [NodeController::class, 'register']);
+            Route::delete('/nodes/{id}', [NodeController::class, 'destroy']);
             Route::post('/networks', [TelemetryController::class, 'storeNetwork']);
             Route::post('/policies', [PolicyController::class, 'store']);
             Route::post('/policies/{id}/approve', [PolicyController::class, 'approve']);

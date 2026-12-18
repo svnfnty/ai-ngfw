@@ -46,10 +46,10 @@ class NodeController extends Controller
             'name' => $validated['name'],
             'hostname' => $validated['hostname'],
             'region' => $validated['region'] ?? 'local-lab',
-            'status' => 'online',
-            'enforced_policy_version' => $validated['enforced_policy_version'] ?? '0.3.1',
+            'status' => 'registered',
+            'enforced_policy_version' => $validated['enforced_policy_version'] ?? 'none',
             'token_hash' => hash('sha256', $gatewayToken),
-            'last_heartbeat_at' => $now,
+            'last_heartbeat_at' => null,
             'metadata' => json_encode($validated['metadata'] ?? []),
             'created_at' => $now,
             'updated_at' => $now,
@@ -71,11 +71,67 @@ class NodeController extends Controller
                 'name' => $validated['name'],
                 'hostname' => $validated['hostname'],
                 'region' => $validated['region'] ?? 'local-lab',
-                'status' => 'online',
-                'enforced_policy_version' => $validated['enforced_policy_version'] ?? '0.3.1',
+                'status' => 'registered',
+                'enforced_policy_version' => $validated['enforced_policy_version'] ?? 'none',
             ],
             'gateway_token' => $gatewayToken,
         ], 201);
+    }
+
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+        $orgId = (int) $user->organization_id;
+
+        return DB::transaction(function () use ($id, $orgId, $user) {
+            $node = DB::table('firewall_nodes')
+                ->where('organization_id', $orgId)
+                ->where('id', $id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $node) {
+                return response()->json(['error' => 'Gateway node not found'], 404);
+            }
+
+            $linkedSegments = DB::table('protected_networks')
+                ->where('organization_id', $orgId)
+                ->where('firewall_node_id', $id)
+                ->count();
+
+            // Make the existing nullOnDelete behavior explicit so the response and audit are predictable.
+            if ($linkedSegments > 0) {
+                DB::table('protected_networks')
+                    ->where('organization_id', $orgId)
+                    ->where('firewall_node_id', $id)
+                    ->update(['firewall_node_id' => null]);
+            }
+
+            DB::table('firewall_nodes')
+                ->where('organization_id', $orgId)
+                ->where('id', $id)
+                ->delete();
+
+            AuditRecorder::record(
+                $orgId,
+                'human',
+                (string) $user->id,
+                'gateway_deleted',
+                'firewall_node',
+                (string) $id,
+                [
+                    'name' => $node->name,
+                    'hostname' => $node->hostname,
+                    'linked_network_segments_unassigned' => $linkedSegments,
+                ]
+            );
+
+            return response()->json([
+                'status' => 'deleted',
+                'node_id' => $id,
+                'linked_network_segments_unassigned' => $linkedSegments,
+            ]);
+        });
     }
 
     public function health(Request $request, int $id): JsonResponse

@@ -11,6 +11,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { apiRequest } from "./api.js";
 import ApprovalFocusPanel from "./components/ApprovalFocusPanel.jsx";
@@ -94,6 +95,18 @@ function safeHttpUrl(value) {
   }
 }
 
+function nodeDisplayStatus(node) {
+  if (!node.status || node.status === "registered") return "registered";
+  if (node.status === "online" && node.created_at && node.last_heartbeat_at) {
+    const registeredAt = Date.parse(node.created_at);
+    const heartbeatAt = Date.parse(node.last_heartbeat_at);
+    if (Number.isFinite(registeredAt) && Number.isFinite(heartbeatAt) && heartbeatAt <= registeredAt + 2000) {
+      return "registered";
+    }
+  }
+  return node.status;
+}
+
 const CONFIGURED_PROTECTED_APP = {
   name: import.meta.env.VITE_PROTECTED_APP_NAME?.trim() || "Protected application",
   url: safeHttpUrl(import.meta.env.VITE_PROTECTED_APP_URL),
@@ -140,6 +153,8 @@ export default function App() {
   const [newNodeHostname, setNewNodeHostname] = useState("");
   const [newNodeRegion, setNewNodeRegion] = useState("local-lab");
   const [registeredTokenBanner, setRegisteredTokenBanner] = useState("");
+  const [nodeActionBanner, setNodeActionBanner] = useState("");
+  const [deletingNodeId, setDeletingNodeId] = useState(null);
   const [newSubnetName, setNewSubnetName] = useState("");
   const [newSubnetCidr, setNewSubnetCidr] = useState("");
   const [newSubnetZone, setNewSubnetZone] = useState("protected");
@@ -518,6 +533,32 @@ export default function App() {
     }
   }
 
+  async function handleDeleteNode(node) {
+    const isAppWafSensor = node.metadata && typeof node.metadata === "object" && ["app_waf", "live_waf_sensor"].includes(node.metadata.purpose);
+    const warning = isAppWafSensor
+      ? " This appears to be an app-WAF telemetry identity; its configured sender will stop reporting until you replace its gateway token."
+      : "";
+    const confirmed = window.confirm(
+      `Delete gateway record \"${node.name}\"? This revokes its gateway token. Historical events and predictions remain; linked network segments become unassigned.${warning}`
+    );
+    if (!confirmed) return;
+
+    try {
+      setError("");
+      setNodeActionBanner("");
+      setDeletingNodeId(String(node.id));
+      const result = await apiRequest(`/api/v1/nodes/${node.id}`, { method: "DELETE", token });
+      if (String(selectedNode) === String(node.id)) setSelectedNode("all");
+      await loadAll(token);
+      const unassigned = Number(result.linked_network_segments_unassigned || 0);
+      setNodeActionBanner(`Deleted ${node.name}.${unassigned ? ` ${unassigned} linked network segment${unassigned === 1 ? " was" : "s were"} unassigned.` : ""}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingNodeId(null);
+    }
+  }
+
   async function handleRegisterSubnet(e) {
     e.preventDefault();
     if (!newSubnetName.trim() || !newSubnetCidr.trim()) return;
@@ -652,7 +693,7 @@ export default function App() {
   const networkGatewayNodes = data.nodes.filter((n) =>
     !n.metadata || typeof n.metadata !== "object" || !["app_waf", "live_waf_sensor"].includes(n.metadata.purpose)
   );
-  const onlineNetworkGatewayCount = networkGatewayNodes.filter((n) => n.status === "online").length;
+  const onlineNetworkGatewayCount = networkGatewayNodes.filter((n) => nodeDisplayStatus(n) === "online").length;
   const protectedApps = [
     ...appWafGateways.map((gw) => ({
       id: `gateway-${gw.id}`,
@@ -907,9 +948,14 @@ export default function App() {
                   <code className="mono">{registeredTokenBanner}</code>
                 </div>
               )}
+              {nodeActionBanner && (
+                <div className="card" style={{ borderLeft: "3px solid var(--good)" }}>
+                  <span>{nodeActionBanner}</span>
+                </div>
+              )}
               {canEnforce && (
                 <div className="card">
-                  <div className="card-header"><h3 className="card-title">Register Remote Gateway Node</h3></div>
+                  <div className="card-header"><h3 className="card-title">Register Remote Gateway Node</h3><span className="muted">New records stay registered until the agent sends its first heartbeat.</span></div>
                   <form className="form-grid" onSubmit={handleRegisterNode}>
                     <div className="field">
                       <label>Gateway Name</label>
@@ -935,10 +981,12 @@ export default function App() {
               <div className="card">
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Name / Type</th><th>Gateway Identity</th><th>Deployment</th><th>State</th><th>Policy Enforcement</th><th>Heartbeat / Activity</th></tr></thead>
+                    <thead><tr><th>Name / Type</th><th>Gateway Identity</th><th>Deployment</th><th>State</th><th>Policy Enforcement</th><th>Heartbeat / Activity</th>{canEnforce && <th>Actions</th>}</tr></thead>
                     <tbody>
                       {data.nodes.map((n) => {
                         const isAppWafSensor = n.metadata && typeof n.metadata === "object" && ["app_waf", "live_waf_sensor"].includes(n.metadata.purpose);
+                        const displayStatus = nodeDisplayStatus(n);
+                        const stateClass = displayStatus === "online" ? "good" : displayStatus === "degraded" ? "warn" : displayStatus === "isolated" ? "bad" : "primary";
                         return (
                         <tr key={n.id}>
                           <td>
@@ -947,15 +995,28 @@ export default function App() {
                           </td>
                           <td className="mono">{n.hostname}</td>
                           <td>{isAppWafSensor ? "Hosted app WAF" : n.region}</td>
-                          <td><span className={`badge ${isAppWafSensor ? "primary" : "good"}`}>
-                            {!isAppWafSensor && <span className="dot" />}{isAppWafSensor ? "Telemetry source" : n.status}
+                          <td><span className={`badge ${isAppWafSensor ? "primary" : stateClass}`}>
+                            {!isAppWafSensor && displayStatus === "online" && <span className="dot" />}{isAppWafSensor ? "Telemetry source" : displayStatus}
                           </span></td>
                           <td>{isAppWafSensor ? "WAF reverse-proxy rules" : <span className="mono">v{n.enforced_policy_version}</span>}</td>
-                          <td className="muted">{isAppWafSensor ? "Event-driven · see Live Events" : n.last_heartbeat_at}</td>
+                          <td className="muted">{isAppWafSensor ? "Event-driven · see Live Events" : displayStatus === "registered" ? "Awaiting first heartbeat" : n.last_heartbeat_at}</td>
+                          {canEnforce && (
+                            <td>
+                              <button
+                                type="button"
+                                className="btn danger"
+                                style={{ padding: "5px 9px", fontSize: 11 }}
+                                disabled={String(deletingNodeId) === String(n.id)}
+                                onClick={() => handleDeleteNode(n)}
+                              >
+                                <Trash2 size={13} /> {String(deletingNodeId) === String(n.id) ? "Deleting…" : "Delete"}
+                              </button>
+                            </td>
+                          )}
                         </tr>
                         );
                       })}
-                      {data.nodes.length === 0 && <tr><td colSpan={6} className="muted">No WAF sources or network gateway agents registered.</td></tr>}
+                      {data.nodes.length === 0 && <tr><td colSpan={canEnforce ? 7 : 6} className="muted">No WAF sources or network gateway agents registered.</td></tr>}
                     </tbody>
                   </table>
                 </div>
