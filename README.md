@@ -1,8 +1,8 @@
 <div align="center">
 
-# AI-NGFW — AI Next Generation Firewall
+# AI-NGFW — AI-Assisted Next-Generation Firewall
 
-**Layered, deterministic enforcement for web apps, servers, and network segments — with AI that investigates, advises, and never pulls the trigger.**
+**Deterministic enforcement for web apps, APIs, servers, and network segments — with AI that investigates, advises, and never pulls the trigger.**
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Status: Research Prototype](https://img.shields.io/badge/Status-Research%20Prototype-orange.svg)](#scope-and-limitations)
@@ -11,35 +11,110 @@
 [![Laravel](https://img.shields.io/badge/Laravel-PHP%20API-FF2D20.svg?logo=laravel&logoColor=white)](#architecture)
 [![React](https://img.shields.io/badge/React%2019%20%2B%20Vite-Operator%20Dashboard-61DAFB.svg?logo=react&logoColor=black)](#run-the-local-demo)
 
-[Quick start](#run-the-local-demo) · [Architecture](#architecture) · [Results](#benchmarks-and-results) · [Docs](#documentation)
+[Quick start](#run-the-local-demo) · [What it protects](#what-it-can-protect) · [Why it is different](#why-ai-ngfw-is-different-from-other-firewalls) · [Architecture](#architecture) · [Results](#benchmarks-and-results) · [Docs](#documentation)
 
 </div>
 
 > **Project status:** Research prototype and isolated lab. It is not a certified or turnkey production security service. Validate every component against your environment before deployment.
 
-## Why AI-NGFW?
-
-A next-generation firewall should not ask a language model for permission to block an attack.
-
-AI-NGFW separates the two jobs:
-
-- **Enforcement is deterministic.** WAF rules, validated `nftables` policy, and a local gateway agent make every allow/block decision — even when the control plane or AI services are offline.
-- **AI is an investigator, not an operator.** ML models score traffic features and a constrained LLM analyst drafts incident summaries over redacted evidence. Findings are advisory until a human approves a validated, signed policy change.
-- **The AI pipeline is treated as attack surface.** AIDRE adds dataset governance, model signing, drift monitoring, prompt-injection defenses, rate limits, and containment controls around the intelligence layer itself.
-
-The result is a full three-plane lab — data, intelligence, and control — that you can run locally with Docker Compose and evaluate end to end.
-
 ## What it does
 
-| Capability | How it works |
-| --- | --- |
-| **Protect HTTP and HTTPS applications** | An inline reverse-proxy WAF inspects requests, blocks configured attack patterns, applies request-size and probing controls, and forwards allowed traffic to the app. HTTPS must be decrypted at the WAF or a trusted TLS edge before inspection. |
-| **Protect servers and network segments** | A Linux gateway enforces policy for systems whose traffic is routed through it — network-level protection, not an endpoint agent on each host. |
-| **Use existing network equipment and sensors** | Routers, switches, and existing firewalls steer traffic through the gateway or mirror traffic to sensors when configured to do so. Suricata and Zeek supply detection and telemetry workflows. |
-| **Collect security evidence** | WAF and network sensors send events to a shared control plane for review and correlation. |
-| **Add AI-assisted investigation** | ML models score selected traffic features. A constrained LLM analyst summarizes redacted incident evidence and drafts recommendations. |
-| **Keep policy changes controlled** | Recommendations are validated and require operator approval before signed policies reach a gateway agent. |
-| **Explore network enforcement** | An isolated Linux lab demonstrates gateway routing, `nftables` rules, and Suricata/Zeek sensor workflows. |
+AI-NGFW is a hybrid next-generation firewall that combines four layers in one runnable stack:
+
+- **An inline reverse-proxy WAF** that inspects HTTP requests to web apps and APIs, blocks known attack patterns, rate-limits abusive clients, and forwards only allowed traffic to the origin.
+- **A Linux network gateway** that enforces validated, signed `nftables` policies for servers and subnets whose traffic is routed through it.
+- **A shared control plane** (Laravel API + React dashboard + PostgreSQL, itself protected behind an API WAF) that collects telemetry, correlates incidents, manages gateway nodes, and controls policy approval, signing, deployment, and rollback.
+- **An AI intelligence layer** where ML models score flow features and a constrained LLM analyst drafts incident summaries over redacted evidence — plus **AIDRE**, a set of defenses that protects the AI/ML pipeline itself from poisoning, tampering, drift, prompt injection, and abuse.
+
+The core rule is simple: **enforcement is deterministic; AI is an investigator, not an operator.** A blocked request never waits on a model, and an AI recommendation never becomes a firewall rule without human approval.
+
+## Why AI-NGFW is different from other firewalls
+
+Traditional firewalls rely on static rules or signatures and leave investigations to human analysts. "AI firewalls" often put a model in the blocking path, which makes the firewall only as reliable and trustworthy as the model. AI-NGFW takes a third path:
+
+| Dimension | Typical firewall | AI-in-the-loop firewall | AI-NGFW |
+| --- | --- | --- | --- |
+| **Who makes the allow/block decision?** | Static rules, signatures, ACLs | A model or LLM may influence or trigger blocking | Deterministic WAF rules, validated policies, and `nftables`; AI never sits in the blocking path |
+| **Behavior when AI or the control plane is down** | Still enforces local rules | Detection or enforcement may degrade | WAF keeps inspecting inline; gateway keeps enforcing its last known-good signed policy and queues telemetry |
+| **How policy changes happen** | Manual rules on each device | AI may auto-apply mitigations | AI drafts recommendations only; a human approves, and the policy is schema-validated, SHA-256/HMAC-signed, dry-run with `nft -c -f`, then applied with automatic rollback |
+| **Is the AI pipeline itself defended?** | Not applicable | Rarely treated as attack surface | **AIDRE** adds dataset governance, model signing, drift monitoring, prompt-injection defenses, rate limits, encrypted analyst channel, and Level 4 AI-compromise containment |
+| **How is untrusted evidence handled?** | Logs stored for review | Raw logs or packets often sent to a model | Evidence is bounded, redacted, delimiter-escaped, treated as untrusted input, output is schema- and evidence-grounding validated, and AI output is auditable |
+| **Can you audit and reverse every change?** | Limited on distributed devices | Often opaque model decisions | Approved, signed, and audited policy lifecycle with one-command rollback to `known_good.nft` |
+| **Is it reproducible and inspectable?** | Vendor appliance | Varies | Full three-plane lab you can run with Docker Compose, with tests, benchmarks, and documented limitations |
+
+In short, AI-NGFW is unique because it treats **both the network and the AI as security boundaries**: it uses AI to speed up investigation and response, while deliberately preventing AI from becoming a single point of compromise or a source of unauthorized policy changes.
+
+## What it can protect
+
+| Target | Protection mechanism | What you get |
+| --- | --- | --- |
+| **Web applications and HTTP(S) APIs** | Inline App WAF / API WAF reverse proxy (`sensors/api-waf`, `sensors/app-waf`) | Inspection of requests for SQLi, XSS, path traversal, command injection, SSTI, SSRF, XXE, Log4Shell/JNDI, NoSQLi, open redirect, unsafe deserialization, GraphQL introspection, CRLF/header injection, scanner user-agents, sensitive recon paths, and API documentation probes; request-size limits; burst and rate-limit blocks; telemetry and advisory analysis |
+| **Servers, VMs, and subnets** | Linux gateway with `nftables` policy and a local sync agent (`gateway/`) | Forwarded traffic is allowed or blocked by validated, signed policy; the gateway stays enforcing its last known-good policy through control-plane or AI outages |
+| **The control-plane API itself** | API WAF in front of Laravel (`sensors/api-waf`) | Laravel is not published on a host port; every operator/API request is inspected first, and attack telemetry flows back into the control plane |
+| **AI/ML services and the analyst pipeline** | AIDRE (`ai-defense/`, `policy-engine/`, `ai-engine/model-registry/`) | Dataset governance, model integrity verification, drift monitoring, prompt-injection and leakage defenses, API abuse limits, encrypted WAF-to-analyst messaging, and AI disablement while deterministic firewall rules keep enforcing |
+| **Existing network equipment** | Routers, switches, or firewalls route protected traffic through the AI-NGFW gateway, or mirror traffic to Suricata/Zeek sensors | Network evidence can be collected without replacing existing gear; enforcement applies only where traffic is routed through the gateway or observed by an integrated sensor |
+
+**What it does not protect:** AI-NGFW is not an endpoint agent on each host, does not inspect encrypted HTTPS without TLS termination at the WAF or a trusted edge, cannot stop traffic that reaches an origin directly around the WAF, and does not automatically configure every router, switch, or appliance. See [Scope and limitations](#scope-and-limitations).
+
+## How it protects your web applications
+
+Place the WAF inline between visitors/API clients and your app, and keep the app off public ports so the only path to it is through the WAF.
+
+```mermaid
+flowchart LR
+    Client[Visitors and API clients] -->|HTTP or HTTPS| TLS[TLS termination for HTTPS]
+    TLS -->|Inspectable HTTP request| WAF[AI-NGFW App WAF]
+    WAF -->|Allowed request| App[Your web app or API]
+    WAF -->|Denied request| Block[403 / 429 response]
+    WAF -. async security events and ML flow scores .-> CP[Shared control plane]
+    CP --> Incidents[Correlated incidents]
+    Incidents --> Analysis[ML signals and optional LLM advisory]
+    Analysis --> Review[Operator review and approval]
+    Review --> Policy[Validated, signed policy]
+    Policy --> Gateway[Gateway agent and nftables]
+
+    classDef waf fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef deny fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef ai fill:#fef3c7,stroke:#d97706,color:#78350f
+    class WAF waf
+    class Block deny
+    class Analysis ai
+```
+
+1. **Terminate TLS before inspection.** HTTP is inspected directly. For HTTPS, terminate TLS at the WAF or at a trusted edge/load balancer in front of it so the decrypted request reaches the WAF. A TLS-passthrough path is not inspected at the HTTP layer.
+2. **Inspect deterministically on every request.** The WAF decodes nested URL/HTML/JSON escapes, normalizes text, and applies Coraza-aligned active-threat signatures plus passive-scan and policy rules. It validates the `Host` header, restricts requests to a bounded body size (`413` when exceeded), and blocks known reconnaissance paths and API documentation endpoints.
+3. **Block or allow locally.** Attack requests receive a `403` with a denial message; burst scans and rate-limit violations receive a `429` with `Retry-After`. Per-source and per-route sliding windows apply temporary cooldowns that escalate on repeated lockouts. Allowed requests are proxied to the fixed trusted upstream. A malicious request never waits on a model or the control plane.
+4. **Tell cooperative clients to stop.** Blocked responses include machine-readable stop hints (`X-AI-NGFW-*` headers, HTML `meta` tags, JSON `stop` objects, and `/.well-known/ai-ngfw-policy.json`). These help observability and cooperative automation, but they are not an enforcement control — blocking and rate limits are.
+5. **Ship evidence asynchronously.** Alerts, passive scans, and (by configuration) substantive requests are queued and sent to the control plane with ML flow features. Telemetry is best-effort and bounded: if the control plane or analyst is slow or offline, request handling and deterministic blocking continue unaffected.
+6. **Investigate and recommend.** The control plane correlates events into incidents. ML anomaly scores are advisory signals. At severity 2+, the WAF can send minimized evidence to the constrained LLM analyst over an AES-256-GCM authenticated-encrypted channel; the returned report is validated and shown to an operator. It never changes WAF behavior automatically.
+7. **Protect one app per WAF instance.** The current WAF proxies to one trusted `UPSTREAM_URL`. Run one WAF instance per app and point all instances at the same control plane. The included NovaCart and TaskManager demos use this pattern.
+8. **Use monitor mode when rolling out.** Set `WAF_ENFORCE=false` to log without blocking while tuning rules, then switch to enforcing mode.
+
+## How it protects your servers and network equipment
+
+For network-level protection, route the traffic of a server or protected subnet through the AI-NGFW Linux gateway, or mirror a copy of traffic to IDS sensors for detection evidence.
+
+```mermaid
+flowchart LR
+    Internet[Internet and untrusted networks] --> Router[Router, switch, or existing firewall]
+    Router -->|Route protected traffic| Gateway[AI-NGFW Linux gateway]
+    Gateway --> Protected[Protected servers and subnet]
+    Router -. optional mirrored traffic .-> IDS[Suricata and Zeek sensors]
+    Gateway -. signed policy sync and telemetry .-> Control[AI-NGFW control plane]
+    IDS -. alerts and observations .-> Control
+    Control --> Operator[Operator dashboard and incident review]
+    Control --> Policy[Policy validation, signing, approval]
+    Policy --> Gateway
+```
+
+1. **Steer traffic through the enforcement point.** Configure your router, switch, or existing firewall to route protected traffic through the Linux gateway. Mirroring traffic to Suricata/Zeek gives you detection evidence without inline blocking, while the gateway is the enforcement point.
+2. **Enforce with `nftables`.** The gateway runs the sync agent (`gateway/agent/sync_agent.py`) and policy applier (`gateway/agent/policy_applier.py`). Policies are schema-validated, integrity-checked (SHA-256 + HMAC-SHA256), compiled and dry-run with `nft -c -f`, then applied atomically. Invalid or broken policies are rejected before touching the live ruleset, and a `known_good.nft` fallback is kept locally.
+3. **Keep enforcing through outages.** The gateway pulls signed policy and reports heartbeats to the control plane using a scoped gateway token (mTLS is supported for HTTPS connections). If the control plane, API, or AI services are down, the gateway stays in `offline_resilient` mode enforcing its last known-good signed policy and queues telemetry for later delivery.
+4. **Collect detection evidence.** Suricata and Zeek contribute alerts and flow observations. The event pipeline normalizes, schema-validates, correlates, and idempotently stores them in PostgreSQL so repeated ingestion does not duplicate records.
+5. **Review, approve, deploy, roll back.** Operators review correlated incidents in the dashboard. AI-assisted investigation drafts recommendations; a human approves a validated, signed policy; deployment targets the gateway nodes. If something goes wrong, an operator or the gateway can roll back to the known-good policy.
+6. **Treat untrusted logs as untrusted.** HTTP URIs, User-Agents, DNS names, TLS SNI values, and raw sensor strings are treated as attacker-controlled data and never passed directly to firewall commands, SQL queries, training sets, or unguarded LLM prompts.
+
+This is the intended deployment pattern. The repository includes an isolated routed-gateway lab and Suricata/Zeek sensor workflows, but not vendor-specific automation for every router, switch, firewall, server OS, or appliance. A system is protected only when its traffic is routed through an enforcement point or sent to an integrated sensor.
 
 ## Architecture
 
@@ -123,7 +198,7 @@ sequenceDiagram
     Client->>WAF: HTTP request
     WAF->>WAF: Deterministic inspection
     alt Blocked
-        WAF-->>Client: 403 response
+        WAF-->>Client: 403 Response
     else Allowed
         WAF->>Origin: Forward request
         Origin-->>Client: Response
@@ -137,50 +212,6 @@ sequenceDiagram
     GW->>GW: nft -c dry-run, then apply
     GW--)CP: Heartbeat & telemetry
 ```
-
-## Protecting a web application
-
-Route the app through the WAF and keep the app itself off public host ports. HTTP can be inspected directly. For HTTPS, terminate TLS at the WAF or at a trusted edge/load balancer in front of it, then pass the decrypted request to the WAF. Allowed requests reach the origin; denied requests stop at the WAF. Security events can be sent to the shared control plane.
-
-```mermaid
-flowchart LR
-    Client[Visitors and API clients] -->|HTTP or HTTPS| TLS[TLS termination for HTTPS]
-    TLS -->|Inspectable HTTP request| WAF[AI-NGFW App WAF]
-    WAF -->|Allowed request| App[Your web app or API]
-    WAF -->|Denied request| Block[403 response]
-    WAF -. security events .-> CP[Shared control plane]
-    CP --> Incidents[Security incident records]
-    Incidents --> Analysis[ML signals and optional LLM analysis]
-    Analysis --> Review[Operator review and approval]
-    Review --> Policy[Validated, signed policy]
-    Policy --> Gateway[Gateway agent and nftables]
-
-    classDef waf fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    classDef deny fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-    classDef ai fill:#fef3c7,stroke:#d97706,color:#78350f
-    class WAF waf
-    class Block deny
-    class Analysis ai
-```
-
-**For more than one app:** the current WAF container is configured with one trusted `UPSTREAM_URL`. Run a WAF instance for each app, then send both instances' telemetry to the same control plane. The included NovaCart and TaskManager demo apps use this pattern. A single public gateway that routes multiple apps by hostname needs explicit multi-origin routing configuration.
-
-## Protecting servers and network equipment
-
-For network-level protection, route the traffic for a server or protected subnet through the AI-NGFW Linux gateway. Existing routers or switches can provide that path, and packet mirroring can send a copy of traffic to IDS sensors. The gateway applies its local `nftables` policy; Suricata and Zeek can add network detection evidence to the incident workflow.
-
-```mermaid
-flowchart LR
-    Internet[Internet and untrusted networks] --> Router[Router, switch, or existing firewall]
-    Router -->|Route protected traffic| Gateway[AI-NGFW Linux gateway]
-    Gateway --> Protected[Protected servers and subnet]
-    Router -. optional mirrored traffic .-> IDS[Suricata and Zeek sensors]
-    Gateway -. policy and telemetry .-> Control[AI-NGFW control plane]
-    IDS -. alerts and observations .-> Control
-    Control --> Operator[Operator dashboard and incident review]
-```
-
-This is the intended deployment pattern. The repository includes an isolated routed-gateway lab and Suricata/Zeek sensor workflows. It does not include vendor-specific automation for every router, switch, firewall, server operating system, or appliance. A system is protected only when its traffic is routed through an enforcement point or sent to an integrated sensor.
 
 ## AIDRE: AI Defense and Resilience Engine
 
