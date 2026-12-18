@@ -136,6 +136,9 @@ _route_tracker = ReconRateTracker(
 _telemetry_queue: "queue.Queue[tuple[str, dict[str, Any]]]" = queue.Queue(maxsize=1000)
 _telemetry_worker_lock = threading.Lock()
 _telemetry_worker_started = False
+_telemetry_failure_log_lock = threading.Lock()
+_telemetry_failure_log_state: dict[tuple[str, str], tuple[float, int]] = {}
+_telemetry_failure_log_interval = 30.0
 _ai_advisory_queue: "queue.Queue[dict[str, Any]]" = queue.Queue(maxsize=200)
 _ai_advisory_worker_lock = threading.Lock()
 _ai_advisory_worker_started = False
@@ -224,26 +227,50 @@ elif UPSTREAM_AUTH_HEADER_VALUE:
     raise RuntimeError("UPSTREAM_AUTH_HEADER_NAME is required when an upstream auth value is configured")
 
 
+def _log_telemetry_failure(path: str, reason: str) -> None:
+    """Log a delivery failure without exposing tokens or request contents."""
+    now = time.monotonic()
+    key = (path, reason)
+    with _telemetry_failure_log_lock:
+        previous = _telemetry_failure_log_state.get(key)
+        if previous and now - previous[0] < _telemetry_failure_log_interval:
+            _telemetry_failure_log_state[key] = (previous[0], previous[1] + 1)
+            return
+        suppressed = previous[1] if previous else 0
+        _telemetry_failure_log_state[key] = (now, 0)
+
+    LOGGER.warning(
+        "Gateway telemetry delivery failed endpoint=%s reason=%s suppressed=%d",
+        path,
+        reason,
+        suppressed,
+    )
+
+
 def _post_gateway_json(path: str, payload: dict[str, Any]) -> None:
     if not CONTROL_PLANE_URL or not GATEWAY_TOKEN:
+        _log_telemetry_failure(path, "missing_configuration")
         return
-    req = urllib.request.Request(
-        url=f"{CONTROL_PLANE_URL}{path}",
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {GATEWAY_TOKEN}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        data=json.dumps(payload).encode("utf-8"),
-    )
     try:
+        req = urllib.request.Request(
+            url=f"{CONTROL_PLANE_URL}{path}",
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {GATEWAY_TOKEN}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            data=json.dumps(payload).encode("utf-8"),
+        )
         with urllib.request.urlopen(req, timeout=3.0):
             pass
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except urllib.error.HTTPError as exc:
+        _log_telemetry_failure(path, f"http_status_{exc.code}")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         # Telemetry is best-effort. The proxy must keep serving the API even
         # when the control plane is briefly unavailable.
-        pass
+        reason = getattr(exc, "reason", None)
+        _log_telemetry_failure(path, f"network_{type(reason or exc).__name__}")
 
 
 def _telemetry_worker() -> None:
@@ -258,6 +285,7 @@ def _telemetry_worker() -> None:
 def _enqueue_telemetry(path: str, payload: dict[str, Any]) -> None:
     global _telemetry_worker_started
     if not CONTROL_PLANE_URL or not GATEWAY_TOKEN:
+        _log_telemetry_failure(path, "missing_configuration")
         return
     if not _telemetry_worker_started:
         with _telemetry_worker_lock:
@@ -272,7 +300,7 @@ def _enqueue_telemetry(path: str, payload: dict[str, Any]) -> None:
         _telemetry_queue.put_nowait((path, payload))
     except queue.Full:
         # Never block API responses because telemetry is backed up.
-        pass
+        _log_telemetry_failure(path, "queue_full")
 
 
 def _store_block_message(
