@@ -1,4 +1,30 @@
-# Virtual Network Lab Topology (Phase 2)
+# Hosted App-WAF Flow and Optional Network Lab
+
+## Hosted application path
+
+The app WAF protects an HTTP(S) application as a reverse proxy. It does not route a private CIDR subnet through nftables:
+
+```text
+[Browser / Internet]
+        |
+        | HTTPS request
+        v
+[AI-NGFW app-waf] -- allowed requests --> [Protected app origin]
+        |
+        +-- blocked requests return a denial response here
+        |
+        +-- security events / selected flows --> [Laravel control-plane API + PostgreSQL]
+                                                    |       |       |
+                                                    |       |       +--> [LLM analyst]
+                                                    |       +----------> [ML inference]
+                                                    +------------------> [Operator dashboard]
+```
+
+The dashboard, database, ML service, and LLM analyst are outside the public app request path. The app WAF is the inline HTTP(S) reverse proxy; ML and LLM results are advisory. In `alerts` telemetry mode, only blocked or flagged requests and upstream errors are sent for live scoring.
+
+## Optional Layer-3 Docker lab
+
+This is a separate network-firewall experiment for local VM/Docker deployments. Its `172.28.x.x` addresses, nftables gateway, and web-app container do not describe the hosted app-WAF deployment above.
 
 ## Isolated Network Segments
 

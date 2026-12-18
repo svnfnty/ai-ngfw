@@ -31,15 +31,15 @@ export const NAV_GROUPS = [
     title: "Overview",
     items: [
       { id: "command", label: "Dashboard", icon: LayoutDashboard },
-      { id: "topology", label: "Topology Graph", icon: GitBranch },
+      { id: "topology", label: "Protection Flow", icon: GitBranch },
     ],
   },
   {
     id: "network",
     title: "Network & Gateways",
     items: [
-      { id: "nodes", label: "Gateway Nodes", icon: Server },
-      { id: "networks", label: "Protected Subnets", icon: Globe },
+      { id: "nodes", label: "Gateways & WAF Sensors", icon: Server },
+      { id: "networks", label: "Network Segments", icon: Globe },
       { id: "intel", label: "Threat Intelligence", icon: Shield },
     ],
   },
@@ -122,7 +122,7 @@ export default function Sidebar({
 
   const badgeByTab = {
     incidents: counts.open_incidents,
-    nodes: counts.nodes_online,
+    nodes: nodes.length,
     events: counts.events_total,
     policies: counts.policies_total,
     predictions: counts.predictions_total,
@@ -166,7 +166,11 @@ export default function Sidebar({
             <span className="row" style={{ gap: 7, minWidth: 0 }}>
               <Server size={14} />
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {activeGw ? `${activeGw.name} (v${activeGw.enforced_policy_version})` : "All Gateways"}
+                {activeGw
+                  ? activeGw.metadata?.purpose === "live_waf_sensor"
+                    ? `${activeGw.name} (App WAF telemetry)`
+                    : `${activeGw.name} (v${activeGw.enforced_policy_version})`
+                  : "All WAF / Gateway Sources"}
               </span>
             </span>
             <ChevronsUpDown size={13} style={{ opacity: 0.6 }} />
@@ -174,7 +178,7 @@ export default function Sidebar({
 
           {gwMenuOpen && (
             <div className="dropdown-menu left" style={{ width: "100%" }}>
-              <div className="dropdown-label">Gateway Scope</div>
+              <div className="dropdown-label">WAF / Gateway Source Scope</div>
               <button
                 type="button"
                 className={`dropdown-option ${selectedNode === "all" ? "selected" : ""}`}
@@ -183,7 +187,7 @@ export default function Sidebar({
                   setGwMenuOpen(false);
                 }}
               >
-                <span>All Gateways</span>
+                <span>All WAF / Gateway Sources</span>
                 {selectedNode === "all" && <Check size={13} />}
               </button>
               {nodes.map((n) => (
@@ -196,7 +200,11 @@ export default function Sidebar({
                     setGwMenuOpen(false);
                   }}
                 >
-                  <span>{n.name} (v{n.enforced_policy_version})</span>
+                  <span>
+                    {n.name}{n.metadata?.purpose === "live_waf_sensor"
+                      ? " (App WAF telemetry)"
+                      : ` (v${n.enforced_policy_version})`}
+                  </span>
                   {String(selectedNode) === String(n.id) && <Check size={13} />}
                 </button>
               ))}

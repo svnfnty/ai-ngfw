@@ -25,13 +25,13 @@ import { applyPreferencesToDom, loadPreferences, PREFERENCE_DEFAULTS, savePrefer
 
 const PAGE_DESCRIPTIONS = {
   command: "Overview of active gateways, telemetry ingestion, open incidents, and pending policy approvals.",
-  topology: "Interactive Three-Plane Architecture graph. Click any node to inspect its trust boundary, enforced controls, and network role.",
-  nodes: "Registered data-plane gateways enforcing signed nftables rulesets and reporting periodic heartbeats.",
-  networks: "Protected Subnets: CIDR segments and trust zones (untrusted ingress vs protected application subnets) routed and defended by your gateways.",
-  events: "Normalized Suricata, Zeek, and gateway telemetry. Filter with dropdowns and click any row to inspect metadata.",
+  topology: "The HTTP(S) protection path: client → AI-NGFW app WAF → protected app origin, with telemetry sent separately to the control plane and AI services.",
+  nodes: "App WAF telemetry identities report web request events. Separate network gateway agents enforce signed network policies; a telemetry identity is not a host or an enforcement gateway.",
+  networks: "Optional CIDR and trust-zone inventory for Layer-3 gateway deployments. The hosted reverse-proxy WAF protects an upstream app URL, not a subnet.",
+  events: "Normalized App WAF events plus optional Suricata, Zeek, and gateway telemetry. Filter events and open a row to inspect its metadata.",
   incidents: "Correlated alerts grouped for investigation. Open an incident to review its evidence and run AI analysis.",
   intel: "Threat Intelligence: watchlisted IPs, domains, and User-Agents used to enrich network telemetry and prioritize alerts.",
-  predictions: "Live ML anomaly scoring: every request inspected by an App WAF is automatically scored by the Isolation Forest engine. Suspicious flows raise advisory alerts (action: alert) for review. Uncalibrated scores intentionally report confidence=null.",
+  predictions: "Live ML anomaly scoring: in alerts mode, blocked or flagged App WAF requests and upstream errors are scored for review. Scores are advisory; allowed requests are scored only when telemetry mode is set to all.",
   models: "HMAC-signed ML model registry tracking SHA-256 verification status and held-out benchmark metrics.",
   policies: "Policies & Approvals: human-in-the-loop change gate. Draft firewall rules, approve & SHA-256 sign, deploy to gateways, or roll back to known-good.",
   audit: "Immutable audit trail recording logins, node registrations, AI calls, and policy lifecycle changes.",
@@ -645,10 +645,14 @@ export default function App() {
   const gatewayNameById = Object.fromEntries(data.nodes.map((n) => [String(n.id), n.name]));
   // App WAF gateways registered as protected apps.
   const appWafGateways = data.nodes.filter((n) => n.metadata && typeof n.metadata === "object" && n.metadata.purpose === "app_waf");
-  // The deployed Railway sensor is registered separately from app-specific gateway nodes.
+  // Hosted app-WAF sensors register separately from app-specific protected-app entries.
   const liveWafGateways = data.nodes.filter((n) =>
     n.metadata && typeof n.metadata === "object" && ["app_waf", "live_waf_sensor"].includes(n.metadata.purpose)
   );
+  const networkGatewayNodes = data.nodes.filter((n) =>
+    !n.metadata || typeof n.metadata !== "object" || !["app_waf", "live_waf_sensor"].includes(n.metadata.purpose)
+  );
+  const onlineNetworkGatewayCount = networkGatewayNodes.filter((n) => n.status === "online").length;
   const protectedApps = [
     ...appWafGateways.map((gw) => ({
       id: `gateway-${gw.id}`,
@@ -721,11 +725,11 @@ export default function App() {
               <div className="kpi-grid">
                 <div className="card" style={{ marginBottom: 0, cursor: "pointer" }} onClick={() => setTab("nodes")}>
                   <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span className="muted">Gateways Online</span>
+                    <span className="muted">Network Gateways Online</span>
                     <Server size={15} color="var(--muted-foreground)" />
                   </div>
-                  <div className="kpi-val">{counts.nodes_online ?? 0}</div>
-                  <span className="badge good"><span className="dot" /> Synced</span>
+                  <div className="kpi-val">{onlineNetworkGatewayCount}</div>
+                  <span className="badge">{liveWafGateways.length} App WAF telemetry source{liveWafGateways.length !== 1 ? "s" : ""} listed separately</span>
                 </div>
                 <div className="card" style={{ marginBottom: 0, cursor: "pointer" }} onClick={() => setTab("events")}>
                   <div className="row" style={{ justifyContent: "space-between" }}>
@@ -733,7 +737,7 @@ export default function App() {
                     <Activity size={15} color="var(--muted-foreground)" />
                   </div>
                   <div className="kpi-val">{counts.events_total ?? 0}</div>
-                  <span className="badge">Suricata + Zeek</span>
+                  <span className="badge">App WAF + optional sensors</span>
                 </div>
                 <div className="card" style={{ marginBottom: 0, cursor: "pointer" }} onClick={() => setTab("incidents")}>
                   <div className="row" style={{ justifyContent: "space-between" }}>
@@ -892,6 +896,12 @@ export default function App() {
 
           {tab === "nodes" && (
             <>
+              <div className="status-row" style={{ background: "var(--card)" }}>
+                <span className="muted">
+                  The hosted app WAF appears here as a telemetry identity because it authenticates event and ML reports with a gateway token.
+                  It is not a separate host or network firewall. Network gateway agents are listed separately by their enforcement role.
+                </span>
+              </div>
               {registeredTokenBanner && (
                 <div className="card" style={{ borderLeft: "3px solid var(--good)" }}>
                   <code className="mono">{registeredTokenBanner}</code>
@@ -910,11 +920,12 @@ export default function App() {
                       <input className="input" value={newNodeHostname} onChange={(e) => setNewNodeHostname(e.target.value)} placeholder="gw-cloud-01.internal" />
                     </div>
                     <div className="field">
-                      <label>Deployment Region</label>
+                      <label>Deployment Location</label>
                       <select className="select" value={newNodeRegion} onChange={(e) => setNewNodeRegion(e.target.value)}>
-                        <option value="local-lab">local-lab (Docker / WSL2)</option>
+                        <option value="local-lab">Local lab (VM / Docker)</option>
                         <option value="ap-southeast-1">AWS ap-southeast-1</option>
                         <option value="us-east-1">AWS us-east-1</option>
+                        <option value="other-cloud">Other hosted environment</option>
                       </select>
                     </div>
                     <button className="btn" type="submit">Register & Issue Token</button>
@@ -924,18 +935,27 @@ export default function App() {
               <div className="card">
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Name</th><th>Hostname</th><th>Region</th><th>Status</th><th>Enforced Policy</th><th>Last Heartbeat</th></tr></thead>
+                    <thead><tr><th>Name / Type</th><th>Gateway Identity</th><th>Deployment</th><th>State</th><th>Policy Enforcement</th><th>Heartbeat / Activity</th></tr></thead>
                     <tbody>
-                      {data.nodes.map((n) => (
+                      {data.nodes.map((n) => {
+                        const isAppWafSensor = n.metadata && typeof n.metadata === "object" && ["app_waf", "live_waf_sensor"].includes(n.metadata.purpose);
+                        return (
                         <tr key={n.id}>
-                          <td><strong>{n.name}</strong></td>
+                          <td>
+                            <strong>{isAppWafSensor ? "App WAF telemetry identity" : n.name}</strong>
+                            {isAppWafSensor && <div className="muted" style={{ fontSize: 11 }}>{n.name}</div>}
+                          </td>
                           <td className="mono">{n.hostname}</td>
-                          <td>{n.region}</td>
-                          <td><span className="badge good"><span className="dot" /> {n.status}</span></td>
-                          <td className="mono">v{n.enforced_policy_version}</td>
-                          <td className="muted">{n.last_heartbeat_at}</td>
+                          <td>{isAppWafSensor ? "Hosted app WAF" : n.region}</td>
+                          <td><span className={`badge ${isAppWafSensor ? "primary" : "good"}`}>
+                            {!isAppWafSensor && <span className="dot" />}{isAppWafSensor ? "Telemetry source" : n.status}
+                          </span></td>
+                          <td>{isAppWafSensor ? "WAF reverse-proxy rules" : <span className="mono">v{n.enforced_policy_version}</span>}</td>
+                          <td className="muted">{isAppWafSensor ? "Event-driven · see Live Events" : n.last_heartbeat_at}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
+                      {data.nodes.length === 0 && <tr><td colSpan={6} className="muted">No WAF sources or network gateway agents registered.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -945,6 +965,12 @@ export default function App() {
 
           {tab === "networks" && (
             <>
+              <div className="status-row" style={{ background: "var(--card)" }}>
+                <span className="muted">
+                  <strong>Optional Layer-3 inventory.</strong> These CIDR segments apply when you deploy an in-network gateway.
+                  A hosted app WAF protects an HTTP(S) origin URL, so it does not need or create a protected subnet.
+                </span>
+              </div>
               {subnetBanner && (
                 <div className="card" style={{ borderLeft: "3px solid var(--good)" }}>
                   <code className="mono">{subnetBanner}</code>
@@ -953,17 +979,17 @@ export default function App() {
               {canEnforce && (
                 <div className="card">
                   <div className="card-header">
-                    <h3 className="card-title">Register Protected Subnet</h3>
-                    <span className="muted">Add a CIDR segment to the inventory and optionally link a gateway</span>
+                    <h3 className="card-title">Register Network Segment</h3>
+                    <span className="muted">Add a CIDR range for a network gateway deployment</span>
                   </div>
                   <form className="form-grid" onSubmit={handleRegisterSubnet}>
                     <div className="field">
-                      <label>Subnet Name</label>
+                      <label>Segment Name</label>
                       <input
                         className="input"
                         value={newSubnetName}
                         onChange={(e) => setNewSubnetName(e.target.value)}
-                        placeholder="e.g. Protected App VLAN"
+                        placeholder="e.g. Internal application network"
                         required
                       />
                     </div>
@@ -986,22 +1012,22 @@ export default function App() {
                       </select>
                     </div>
                     <div className="field">
-                      <label>Linked Gateway (optional)</label>
+                      <label>Linked Network Gateway (optional)</label>
                       <select className="select" value={newSubnetNodeId} onChange={(e) => setNewSubnetNodeId(e.target.value)}>
                         <option value="">Unassigned</option>
-                        {data.nodes.map((n) => (
+                        {networkGatewayNodes.map((n) => (
                           <option key={n.id} value={n.id}>{n.name} ({n.hostname})</option>
                         ))}
                       </select>
                     </div>
-                    <button className="btn" type="submit">Register Subnet</button>
+                    <button className="btn" type="submit">Register Segment</button>
                   </form>
                 </div>
               )}
               <div className="card">
                 <div className="card-header">
-                  <h3 className="card-title">Protected Subnets</h3>
-                  <span className="muted">Trust zones and CIDR segments defended by the gateway</span>
+                  <h3 className="card-title">Network Segments</h3>
+                  <span className="muted">CIDR ranges and trust zones for network gateway deployments</span>
                 </div>
                 <div className="table-wrap">
                   <table>
@@ -1009,7 +1035,7 @@ export default function App() {
                     <tbody>
                       {data.networks.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="muted">No protected subnet records yet.</td>
+                          <td colSpan={4} className="muted">No network segments registered. This is normal for the current HTTP(S) reverse-proxy WAF setup.</td>
                         </tr>
                       )}
                       {data.networks.map((net) => (
@@ -1032,7 +1058,7 @@ export default function App() {
                   onPageChange={(p) => handleListPageChange("networks", p)}
                   onPerPageChange={(n) => handleListPerPageChange("networks", n)}
                   busy={listBusy === "networks"}
-                  label="subnets"
+                  label="segments"
                 />
               </div>
             </>
