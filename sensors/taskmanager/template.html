@@ -213,14 +213,14 @@
           return;
         }
         el.innerHTML = list.map(t => `
-          <article class="task-card" data-id="${t.id}" tabindex="0" role="button" aria-label="Edit ${htmlEscape(t.title)}">
+          <article class="task-card" data-id="${htmlEscape(t.id)}" tabindex="0" role="button" aria-label="Edit ${htmlEscape(t.title)}">
             <div class="task-header">
               <h3 class="task-title">${htmlEscape(t.title)}</h3>
-              <span class="task-priority ${t.priority}">${t.priority}</span>
+              <span class="task-priority ${htmlEscape(t.priority)}">${htmlEscape(t.priority)}</span>
             </div>
             ${t.description ? '<p class="task-desc">' + htmlEscape(t.description) + '</p>' : ''}
             <div class="task-meta">
-              <span class="task-id">${t.id}</span>
+              <span class="task-id">${htmlEscape(t.id)}</span>
             </div>
           </article>
         `).join('');

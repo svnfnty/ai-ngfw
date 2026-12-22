@@ -10,5 +10,8 @@ COPY ai-defense /app/ai-defense
 COPY policy-engine /app/policy-engine
 COPY datasets /app/datasets
 
+RUN useradd --system --no-create-home --uid 10001 aiuser && chown -R aiuser /app
+USER aiuser
+
 EXPOSE 8001
 

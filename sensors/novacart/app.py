@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import os
 import random
@@ -32,9 +33,21 @@ app = FastAPI(
 )
 
 
+TRUSTED_PROXY_HOSTS = frozenset(
+    host.strip()
+    for host in os.environ.get("AI_NGFW_TRUSTED_PROXY_HOSTS", "").split(",")
+    if host.strip()
+)
+
+
 def _client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "127.0.0.1"
     forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    return forwarded or (request.client.host if request.client else "127.0.0.1")
+    candidate = forwarded if peer in TRUSTED_PROXY_HOSTS and forwarded else peer
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return peer
 
 
 @app.get("/health")
@@ -194,6 +207,9 @@ def index(request: Request) -> HTMLResponse:
           const t = $('#toast'); t.textContent = msg; t.classList.add('show');
           setTimeout(() => t.classList.remove('show'), 2500);
         }}
+        function htmlEscape(str) {{
+          return String(str).replace(/[&<>"']/g, s => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[s]));
+        }}
         function updateCartUI() {{
           const count = Array.from(cart.values()).reduce((s, i) => s + i.qty, 0);
           $('#cart-count').textContent = count;
@@ -207,7 +223,7 @@ def index(request: Request) -> HTMLResponse:
           cart.forEach((item, sku) => {{
             const line = item.price * item.qty;
             total += line;
-            html += `<div class="cart-item"><div class="cart-item-info"><div class="cart-item-name">${{item.name}}</div><div class="cart-item-price">${{formatMoney(item.price)}} each</div></div><div class="cart-item-qty"><button class="qty-btn" data-sku="${{sku}}" data-delta="-1">−</button><span class="qty-val">${{item.qty}}</span><button class="qty-btn" data-sku="${{sku}}" data-delta="1">+</button></div></div>`;
+            html += `<div class="cart-item"><div class="cart-item-info"><div class="cart-item-name">${{htmlEscape(item.name)}}</div><div class="cart-item-price">${{formatMoney(item.price)}} each</div></div><div class="cart-item-qty"><button class="qty-btn" data-sku="${{htmlEscape(sku)}}" data-delta="-1">−</button><span class="qty-val">${{item.qty}}</span><button class="qty-btn" data-sku="${{htmlEscape(sku)}}" data-delta="1">+</button></div></div>`;
           }});
           itemsEl.innerHTML = html;
           $('#cart-total').textContent = formatMoney(total);

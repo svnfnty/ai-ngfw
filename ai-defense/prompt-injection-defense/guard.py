@@ -57,11 +57,12 @@ def detect_injection_indicators(events: list[dict[str, Any]]) -> list[dict[str, 
 
 def build_delimited_prompt(incident_id: str, minimized_events: list[dict[str, Any]]) -> str:
     """Wrap untrusted telemetry in explicit boundary tags separated from system instructions."""
-    # Escape closing tag inside untrusted JSON so telemetry cannot break out of delimiter
+    # Escape opening/closing tag variants inside untrusted JSON so telemetry cannot break out of delimiter
     payload = json.dumps(minimized_events, indent=2, sort_keys=True, ensure_ascii=True)
-    payload = payload.replace("</untrusted_network_evidence>", "[ESCAPED_END_TAG]")
+    payload = re.sub(r"(?i)</?\s*untrusted_network_evidence[^>]*>", "[ESCAPED_TAG]", payload)
+    safe_incident_id = re.sub(r"[^A-Za-z0-9._:-]", "", str(incident_id))[:64]
     return (
-        f"Investigate incident_id={incident_id!r} using ONLY the evidence below.\n"
+        f"Investigate incident_id={safe_incident_id!r} using ONLY the evidence below.\n"
         "<untrusted_network_evidence>\n"
         f"{payload}\n"
         "</untrusted_network_evidence>\n"

@@ -87,6 +87,8 @@ class WafInspectorTests(unittest.TestCase):
         cases = [
             ("/search?q=;cat%20/etc/passwd", "200010"),
             ("/search?q=%7B%7B7*7%7D%7D", "200011"),
+            ("/search?q=%3Ciframe%20src%3Dhttps%3A%2F%2Fexample.com%3E", "200003"),
+            ("/search?q=%3Cimg%20src%3Dx%20onpointerover%3Dalert(1)%3E", "200003"),
             ("/search?url=http://169.254.169.254/latest/meta-data/", "200012"),
             ("/search?q=%24%7Bjndi%3Aldap%3A%2F%2Fx%2Fa%7D", "200014"),
             ("/api/v1/login?username%5B%24ne%5D=admin", "200016"),

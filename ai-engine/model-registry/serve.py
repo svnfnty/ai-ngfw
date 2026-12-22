@@ -77,6 +77,7 @@ def create_app(
     artifact_path: Path | None = None,
     signing_key: bytes | None = None,
     api_key: str | None = None,
+    admin_api_key: str | None = None,
     rate_limit_per_min: int = 120,
 ) -> FastAPI:
     app = FastAPI(
@@ -92,6 +93,7 @@ def create_app(
     )
     resolved_signing_key = signing_key or os.environ.get("AI_NGFW_MODEL_HMAC_KEY", "dev-lab-model-signing-key").encode("utf-8")
     resolved_api_key = api_key or os.environ.get("AI_NGFW_INFERENCE_API_KEY", "dev-lab-inference-key")
+    resolved_admin_key = admin_api_key if admin_api_key is not None else os.environ.get("AI_NGFW_ADMIN_API_KEY", "")
 
     state: dict[str, Any] = {
         "disabled": os.environ.get("AI_NGFW_AI_DISABLED", "0") == "1",
@@ -153,8 +155,18 @@ def create_app(
             list(state["recent_vectors"]),
         )
 
+    def require_admin_auth(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> str:
+        if not resolved_admin_key:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin kill-switch API key is not configured",
+            )
+        if not x_api_key or not hmac.compare_digest(x_api_key, resolved_admin_key):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing admin API key")
+        return x_api_key
+
     @app.post("/admin/disable")
-    def disable_ai(_caller: str = Depends(require_auth)) -> dict[str, str]:
+    def disable_ai(_caller: str = Depends(require_admin_auth)) -> dict[str, str]:
         state["disabled"] = True
         return {"status": "disabled"}
 

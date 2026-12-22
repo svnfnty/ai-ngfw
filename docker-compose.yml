@@ -153,6 +153,7 @@ services:
       AI_NGFW_MODEL_ARTIFACT: /app/ai-engine/model-registry/artifacts/isolation-forest-0.1.0.joblib
       AI_NGFW_MODEL_HMAC_KEY: ${AI_NGFW_MODEL_HMAC_KEY:-dev-lab-model-signing-key}
       AI_NGFW_INFERENCE_API_KEY: ${AI_NGFW_INFERENCE_API_KEY:-dev-lab-inference-key}
+      AI_NGFW_ADMIN_API_KEY: ${AI_NGFW_ADMIN_API_KEY:-}
     volumes:
       - ./ai-engine/model-registry/artifacts:/app/ai-engine/model-registry/artifacts
       - ./datasets/processed:/app/datasets/processed
@@ -205,6 +206,8 @@ services:
       AI_NGFW_ML_URL: http://ml-inference:8001
       AI_NGFW_ANALYST_URL: http://llm-analyst:8002
       AI_NGFW_INFERENCE_API_KEY: ${AI_NGFW_INFERENCE_API_KEY:-dev-lab-inference-key}
+      AI_NGFW_ANALYST_API_KEY: ${AI_NGFW_ANALYST_API_KEY:-dev-lab-analyst-key}
+      AI_NGFW_POLICY_HMAC_KEY: ${AI_NGFW_POLICY_HMAC_KEY:-dev-lab-policy-signing-key}
       AI_NGFW_ADMIN_NAME: ${AI_NGFW_ADMIN_NAME:-Administrator}
       AI_NGFW_ADMIN_EMAIL: ${AI_NGFW_ADMIN_EMAIL:-admin@ai-ngfw.lab}
       AI_NGFW_ADMIN_PASSWORD: ${AI_NGFW_ADMIN_PASSWORD:-}

@@ -33,7 +33,7 @@ ACTIVE_THREAT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
         "200003",
         "AI-NGFW WAF XSS Indicator",
         re.compile(
-            r"(?i)(?:<script\b|javascript:|on(?:error|load|mouseover|focus|click|submit)\s*=|<svg\b[^>]*\bon\w+\s*=|<iframe\b[^>]*\bsrc\s*=<img\b[^>]*\bon\w+\s*=|\bsrcdoc\s*=|data:text/html)"
+            r"(?i)(?:<script\b|javascript:|on(?:error|load|mouseover|focus|click|submit)\s*=|<svg\b[^>]*\bon\w+\s*=|<iframe\b[^>]*\bsrc\s*=|<img\b[^>]*\bon\w+\s*=|\bsrcdoc\s*=|data:text/html)"
         ),
     ),
     (

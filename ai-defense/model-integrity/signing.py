@@ -56,10 +56,8 @@ def sign_model_release(
     return release
 
 
-def verify_model_release(artifact_path: Path, signing_key: bytes) -> dict[str, Any]:
-    sig_path = artifact_path.with_suffix(artifact_path.suffix + ".sig.json")
-    if not artifact_path.exists():
-        raise ModelIntegrityError(f"Model artifact missing: {artifact_path}")
+def verify_model_bytes(artifact_bytes: bytes, sig_path: Path, signing_key: bytes) -> dict[str, Any]:
+    """Verify HMAC signature and SHA-256 hash against an in-memory artifact buffer."""
     if not sig_path.exists():
         raise ModelIntegrityError(f"Model signature manifest missing: {sig_path}")
 
@@ -77,7 +75,7 @@ def verify_model_release(artifact_path: Path, signing_key: bytes) -> dict[str, A
     if not hmac.compare_digest(expected_sig, actual_sig):
         raise ModelIntegrityError("Model signature verification failed")
 
-    actual_hash = hash_file_sha256(artifact_path)
+    actual_hash = hash_bytes_sha256(artifact_bytes)
     expected_hash = str(release.get("artifact_sha256", ""))
     if not hmac.compare_digest(expected_hash, actual_hash):
         raise ModelIntegrityError(
@@ -85,4 +83,11 @@ def verify_model_release(artifact_path: Path, signing_key: bytes) -> dict[str, A
         )
 
     return release
+
+
+def verify_model_release(artifact_path: Path, signing_key: bytes) -> dict[str, Any]:
+    sig_path = artifact_path.with_suffix(artifact_path.suffix + ".sig.json")
+    if not artifact_path.exists():
+        raise ModelIntegrityError(f"Model artifact missing: {artifact_path}")
+    return verify_model_bytes(artifact_path.read_bytes(), sig_path, signing_key)
 

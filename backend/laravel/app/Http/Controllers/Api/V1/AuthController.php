@@ -97,6 +97,8 @@ class AuthController extends Controller
 
         DB::table('users')->where('id', $user->id)->update([
             'password' => Hash::make($validated['new_password']),
+            'api_token_hash' => null,
+            'token_expires_at' => null,
             'updated_at' => now(),
         ]);
 

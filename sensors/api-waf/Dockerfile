@@ -10,6 +10,9 @@ COPY sensors/waf-proxy/inspector.py /app/inspector.py
 COPY sensors/api-waf/app.py /app/app.py
 COPY ai-defense/secure_messaging /app/secure_messaging
 
+RUN useradd --system --no-create-home --uid 10001 wafuser && chown -R wafuser /app
+USER wafuser
+
 EXPOSE 8080
 
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]

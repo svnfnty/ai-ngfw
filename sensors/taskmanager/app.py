@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import html
+import ipaddress
 import os
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -39,19 +40,31 @@ STATUS_ORDER = {"todo": 0, "in_progress": 1, "done": 2}
 class TaskCreate(BaseModel):
     title: str
     description: str = ""
-    priority: str = "medium"  # low, medium, high
+    priority: Literal["low", "medium", "high"] = "medium"
 
 
 class TaskUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
-    status: str | None = None
-    priority: str | None = None
+    status: Literal["todo", "in_progress", "done"] | None = None
+    priority: Literal["low", "medium", "high"] | None = None
+
+
+TRUSTED_PROXY_HOSTS = frozenset(
+    host.strip()
+    for host in os.environ.get("AI_NGFW_TRUSTED_PROXY_HOSTS", "").split(",")
+    if host.strip()
+)
 
 
 def _client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "127.0.0.1"
     forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    return forwarded or (request.client.host if request.client else "127.0.0.1")
+    candidate = forwarded if peer in TRUSTED_PROXY_HOSTS and forwarded else peer
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return peer
 
 
 def _sort_tasks(tasks: list[dict]) -> list[dict]:
@@ -141,8 +154,8 @@ def admin_panel(path: str) -> JSONResponse:
 
 @app.get("/debug/auth")
 def debug_auth(request: Request) -> JSONResponse:
-    auth = request.headers.get("authorization", "")
-    return JSONResponse({"authorization_header": auth, "note": "WAF should redact secrets in logs"})
+    has_auth = bool(request.headers.get("authorization", ""))
+    return JSONResponse({"authorization_present": has_auth, "note": "Raw authorization headers are redacted"})
 
 
 if __name__ == "__main__":
